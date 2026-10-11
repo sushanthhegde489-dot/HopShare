@@ -4,44 +4,37 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.viewModels
+import com.sushanth.hopshare.ui.HopShareApp
 import com.sushanth.hopshare.ui.theme.HopShareTheme
+import com.sushanth.hopshare.ui.viewmodel.HistoryViewModel
+import com.sushanth.hopshare.ui.viewmodel.RideSearchViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private val searchViewModel: RideSearchViewModel by viewModels {
+        val app = application as HopShareApplication
+        RideSearchViewModel.Factory(app.appContainer.compareRidesUseCase)
+    }
+
+    private val historyViewModel: HistoryViewModel by viewModels {
+        val app = application as HopShareApplication
+        HistoryViewModel.Factory(
+            app.appContainer.getPriceHistoryUseCase,
+            app.appContainer.priceHistoryRepository
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             HopShareTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                HopShareApp(
+                    searchViewModel = searchViewModel,
+                    historyViewModel = historyViewModel
+                )
             }
         }
-    }
-}
-
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    HopShareTheme {
-        Greeting("Android")
     }
 }

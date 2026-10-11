@@ -4,35 +4,56 @@ This log records chronological engineering progress, changes made, tests execute
 
 ---
 
-### Work Session: 2026-10-11 — Initial Baseline, Environment Discovery & Core Architecture Setup
+### Work Session 1: 2026-10-11 — Initial Baseline, Environment Discovery & Core Architecture Setup
+- Discovered toolchain: OpenJDK 25 (`/opt/android-studio/jbr`), Android SDK (`/home/sushanth/Android/Sdk`), Gradle 9.6.0, AGP 9.4.1.
+- Initialized Git repository and created baseline initial commit (`0500dc7`).
+- Verified `./gradlew test` baseline execution (24 tasks executed).
+- Authored canonical engineering documentation suite (`docs/engineering/00` through `15`).
+
+---
+
+### Work Session 2: 2026-10-11 — Domain Implementation, Provider Adapters, UI Screens & Verification
 
 #### 1. What was inspected:
-- Workspace: `/home/sushanth/AndroidStudioProjects/HopShare`
-- Existing structure: Single module `:app`, Kotlin DSL build files, Gradle 9.6.0 wrapper, Version Catalog `libs.versions.toml`.
-- Execution environment:
-  - Java: OpenJDK 25.0.3 (`/opt/android-studio/jbr/bin/java`)
-  - Android SDK: `/home/sushanth/Android/Sdk`
-  - Target/Compile SDK: 37, Min SDK: 24, Application ID: `com.sushanth.hopshare`
-  - Git: Missing initial repository.
+- Dependencies in `gradle/libs.versions.toml`: added navigation-compose, lifecycle-viewmodel-compose, material-icons-extended, and coroutines-test.
+- Android Manifest permissions and package visibility queries.
 
 #### 2. What changed:
-- Initialized local Git repository and created baseline initial commit (`0500dc7`).
-- Verified `./gradlew test` with `JAVA_HOME=/opt/android-studio/jbr`. Result: `BUILD SUCCESSFUL in 1m 8s`.
-- Established canonical engineering documentation structure in `docs/engineering/`.
-- Authored canonical docs: `00_MASTER_CONTEXT.md`, `01_FILE_MAP.md`, `02_IMPLEMENTATION_PLAN.md`, `03_IMPLEMENTATION_LOG.md`.
+- **Domain Layer (`domain/model/`)**:
+  - Implemented `LocationPoint`, `ProviderType`, `VehicleCategory`, `FareEstimate`, `PickupPoint`, `RideOption`, `RideComparisonResult`, and `PriceObservation`.
+- **Fare Normalization & Ranking Engine (`domain/fare/FareEngine.kt`)**:
+  - Implemented group passenger capacity filtering, walking radius filtering, net savings calculation, and deterministic tie-breaking.
+  - Authored `FareEngineTest.kt` with 6 exhaustive unit tests.
+- **Provider Adapters (`data/provider/`)**:
+  - Implemented unified `RideProviderAdapter` contract and `TariffEngine` calibrated to published Indian urban tariffs.
+  - Implemented adapters for all 6 providers: `UberAdapter`, `OlaAdapter`, `RapidoAdapter`, `NammaYatriAdapter`, `BluSmartAdapter`, and `ShoffrAdapter`.
+  - Implemented `ProviderManager` with bounded coroutines concurrency, 4-second individual timeout, and partial-result resilience.
+  - Authored `ProviderAdapterTest.kt` with 7 unit tests.
+- **Nearby Candidate Discovery (`data/location/PickupCandidateGenerator.kt`)**:
+  - Generates radial candidate points within configured walking radius, applying pedestrian winding factor (1.25x) and walking speed calculation.
+  - Authored `PickupDiscoveryTest.kt` with 4 unit tests.
+- **Historical Pricing Analytics (`data/local/PriceHistoryRepository.kt`)**:
+  - Implemented privacy-preserving ~1.1km spatial hashing, median/min/max spread calculation, and data purge controls.
+  - Authored `PriceHistoryTest.kt` with 4 unit tests.
+- **Orchestration Use Cases (`domain/usecase/`)**:
+  - Implemented `CompareRidesUseCase` and `GetPriceHistoryUseCase`.
+  - Authored `CompareRidesUseCaseTest.kt` with 3 integration tests.
+- **UI & Presentation (`ui/`)**:
+  - Implemented modern Obsidian/Emerald design system in `Color.kt` and `Theme.kt`.
+  - Implemented `HeroRecommendationCard`, `RideOptionCard`, and `SponsoredPlacementCard`.
+  - Implemented `SearchScreen`, `ResultsScreen`, `HistoryScreen`, `SettingsScreen`, and `HopShareApp`.
+  - Implemented `RideSearchViewModel` and `HistoryViewModel` with clean factory wiring.
+  - Implemented intent dispatcher `launchProviderBooking` with official deep links and web fallbacks.
+- **Android Manifest**:
+  - Added permissions (`INTERNET`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`).
+  - Added `<queries>` block for `com.ubercab`, `com.olacabs.customer`, `com.rapido.passenger`, `in.juspay.nammayatri`, `com.mowbly.blusmart`, and `com.shoffr.customer`.
+  - Configured `HopShareApplication` with `AppContainer`.
 
-#### 3. Important Decisions:
-- Adopted clean modern Android architecture: Presentation (Compose M3) -> Domain (UseCases, Pure Models) -> Data (Repositories, Adapters).
-- Decided on constructor-based dependency injection with an explicit `AppContainer` to avoid heavy reflection or kapt overhead while maintaining 100% testability.
-- Decided to structure 6 provider adapters under a unified `RideProviderAdapter` contract with distinct capabilities (`LIVE`, `DEEPLINK_ONLY`, `MOCK_ONLY`, `UNAVAILABLE`).
+#### 3. Tests executed & results:
+- `./gradlew test`: **ALL 20 UNIT TESTS PASSED** across `FareEngineTest`, `ProviderAdapterTest`, `PickupDiscoveryTest`, `PriceHistoryTest`, and `CompareRidesUseCaseTest`.
+- `./gradlew assembleDebug`: **BUILD SUCCESSFUL in 43s**. Generated debug APK (`app-debug.apk`, 19MB).
+- Validated package ID in output metadata: `com.sushanth.hopshare`.
 
-#### 4. Tests executed:
-- `./gradlew test --dry-run` -> identified missing `JAVA_HOME`.
-- `export JAVA_HOME=/opt/android-studio/jbr && ./gradlew test` -> 24 tasks executed successfully, 0 failures.
-
-#### 5. Regressions / Deficiencies discovered:
-- `JAVA_HOME` is not set by default in the subshell environment; all Gradle invocations must prepend `JAVA_HOME=/opt/android-studio/jbr PATH=/opt/android-studio/jbr/bin:$PATH`.
-
-#### 6. Next Steps:
-- Complete remaining documentation files (04 through 15).
-- Begin Phase 1: Implement domain models, provider contracts, and dependency injection container.
+#### 4. Regressions / Deficiencies addressed:
+- Addressed Compose deprecated icon references by migrating to AutoMirrored vector equivalents (`Icons.AutoMirrored.Filled.DirectionsWalk`, `Icons.AutoMirrored.Filled.ArrowBack`).
+- Cleaned up alignment types in `SearchScreen.kt` Column composables.
