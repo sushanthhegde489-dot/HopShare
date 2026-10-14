@@ -33,3 +33,12 @@
 - **Consequences**:
   - Uncompromised recommendation integrity.
   - Clean separation of concerns in UI and Domain layers.
+
+## ADR-005: Map-First Spatial Architecture & Uncredentialed Fallback Canvas
+- **Status**: Accepted
+- **Context**: HopShare aims to deliver an Uber/Rapido-class spatial discovery experience. However, Google Maps SDK requires proprietary cloud API keys that may not be provisioned in local open-source developer environments, CI pipelines, or devices lacking Google Play Services.
+- **Decision**: Architect a clean facade (`HopShareMapView`) backed by `MapCredentialsHelper`. When legitimate API credentials exist, native `GoogleMapsCanvas` is initialized. When credentials are absent or invalid, the app smoothly renders `InteractiveMapCanvas`—a zero-dependency custom dark vector map canvas supporting pan/pinch-to-zoom gestures, planar Mercator projection, walking radius circles, route polylines, and candidate pickup pins.
+- **Consequences**:
+  - Zero crashes from missing or rate-limited API keys.
+  - 100% usable, interactive map interface in any environment.
+  - Retains map canvas continuity during comparisons through a 3-state draggable bottom sheet.

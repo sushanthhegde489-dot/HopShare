@@ -34,6 +34,7 @@ HopShare/
 │   │   │   │   │   ├── local/
 │   │   │   │   │   │   └── PriceHistoryRepository.kt
 │   │   │   │   │   ├── location/
+│   │   │   │   │   │   ├── LocationService.kt
 │   │   │   │   │   │   └── PickupCandidateGenerator.kt
 │   │   │   │   │   └── provider/
 │   │   │   │   │       ├── RideProviderAdapter.kt
@@ -48,9 +49,18 @@ HopShare/
 │   │   │   │   └── ui/
 │   │   │   │       ├── HopShareApp.kt
 │   │   │   │       ├── components/
+│   │   │   │       │   ├── FilterTabPill.kt
+│   │   │   │       │   ├── FloatingRoutePanel.kt
 │   │   │   │       │   ├── HeroRecommendationCard.kt
+│   │   │   │       │   ├── RideDiscoveryBottomSheet.kt
 │   │   │   │       │   ├── RideOptionCard.kt
 │   │   │   │       │   └── SponsoredPlacementCard.kt
+│   │   │   │       ├── map/
+│   │   │   │       │   ├── GoogleMapsCanvas.kt
+│   │   │   │       │   ├── HopShareMapView.kt
+│   │   │   │       │   ├── InteractiveMapCanvas.kt
+│   │   │   │       │   ├── MapCredentialsHelper.kt
+│   │   │   │       │   └── MapModels.kt
 │   │   │   │       ├── screen/
 │   │   │   │       │   ├── SearchScreen.kt
 │   │   │   │       │   ├── ResultsScreen.kt
@@ -66,11 +76,14 @@ HopShare/
 │   │   │   └── res/
 │   │   └── test/
 │   │       └── java/com/sushanth/hopshare/
+│   │           ├── CompareRidesUseCaseTest.kt
+│   │           ├── ExampleUnitTest.kt
 │   │           ├── FareEngineTest.kt
-│   │           ├── ProviderAdapterTest.kt
+│   │           ├── MapArchitectureTest.kt
 │   │           ├── PickupDiscoveryTest.kt
 │   │           ├── PriceHistoryTest.kt
-│   │           └── CompareRidesUseCaseTest.kt
+│   │           ├── ProviderAdapterTest.kt
+│   │           └── RideSearchViewModelTest.kt
 │   └── build.gradle.kts
 ├── docs/engineering/
 ├── gradle/
@@ -108,15 +121,36 @@ HopShare/
 | `app/src/main/java/.../data/provider/BluSmartAdapter.kt` | BluSmart zero-surge EV estimates | `BluSmartAdapter` | VERIFIED | `ProviderAdapterTest` |
 | `app/src/main/java/.../data/provider/ShoffrAdapter.kt` | Shoffr premium EV estimates | `ShoffrAdapter` | VERIFIED | `ProviderAdapterTest` |
 | `app/src/main/java/.../data/provider/ProviderManager.kt` | Bounded concurrency orchestrator | `ProviderManager` | VERIFIED | `ProviderAdapterTest` |
+| `app/src/main/java/.../data/location/LocationService.kt` | Location service boundary | `LocationService`, `DefaultLocationService`, `NoOpLocationService` | VERIFIED | `RideSearchViewModelTest` |
 | `app/src/main/java/.../data/location/PickupCandidateGenerator.kt` | Radial walking candidate generator | `PickupCandidateGenerator` | VERIFIED | `PickupDiscoveryTest` |
 | `app/src/main/java/.../data/local/PriceHistoryRepository.kt` | Anonymized historical repo | `InMemoryPriceHistoryRepository` | VERIFIED | `PriceHistoryTest` |
-| `app/src/main/java/.../ui/HopShareApp.kt` | Main app scaffold & intent dispatch | `HopShareApp`, `launchProviderBooking` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/HopShareApp.kt` | Map-first app host & intent dispatch | `HopShareApp`, `launchProviderBooking` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/map/MapCredentialsHelper.kt` | Maps API key validation | `MapCredentialsHelper` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/map/MapModels.kt` | Map state encapsulation | `MapOverlayState` | VERIFIED | `MapArchitectureTest` |
+| `app/src/main/java/.../ui/map/InteractiveMapCanvas.kt` | Gesture vector map canvas | `InteractiveMapCanvas`, `CanvasProjection` | VERIFIED | `MapArchitectureTest` |
+| `app/src/main/java/.../ui/map/GoogleMapsCanvas.kt` | Native Google Maps Compose | `GoogleMapsCanvas` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/map/HopShareMapView.kt` | Unified map facade | `HopShareMapView` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/components/FloatingRoutePanel.kt` | Floating route selector | `FloatingRoutePanel` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/components/RideDiscoveryBottomSheet.kt` | Draggable 3-state bottom sheet | `RideDiscoveryBottomSheet`, `BottomSheetState` | VERIFIED | `RideSearchViewModelTest` |
 | `app/src/main/java/.../ui/components/HeroRecommendationCard.kt` | Top recommendation hero | `HeroRecommendationCard` | VERIFIED | `assembleDebug` |
 | `app/src/main/java/.../ui/components/RideOptionCard.kt` | Ride card component | `RideOptionCard` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/components/FilterTabPill.kt` | Reusable filter pill | `FilterTabPill` | VERIFIED | `assembleDebug` |
 | `app/src/main/java/.../ui/components/SponsoredPlacementCard.kt` | Non-intrusive sponsored ad card | `SponsoredPlacementCard` | VERIFIED | `assembleDebug` |
 | `app/src/main/java/.../ui/screen/SearchScreen.kt` | Search & discovery inputs | `SearchScreen` | VERIFIED | `assembleDebug` |
 | `app/src/main/java/.../ui/screen/ResultsScreen.kt` | Comparison results & filtering | `ResultsScreen` | VERIFIED | `assembleDebug` |
 | `app/src/main/java/.../ui/screen/HistoryScreen.kt` | Route price trends & analytics | `HistoryScreen` | VERIFIED | `assembleDebug` |
-| `app/src/main/java/.../ui/screen/SettingsScreen.kt` | Privacy & data governance | `SettingsScreen` | VERIFIED | `assembleDebug` |
-| `app/src/main/java/.../ui/viewmodel/RideSearchViewModel.kt` | Search screen ViewModel | `RideSearchViewModel` | VERIFIED | `CompareRidesUseCaseTest` |
-| `app/src/main/java/.../ui/viewmodel/HistoryViewModel.kt` | History screen ViewModel | `HistoryViewModel` | VERIFIED | `PriceHistoryTest` |
+| `app/src/main/java/.../domain/booking/BookingModels.kt` | Booking state & capability contracts | `BookingState`, `BookingMethodType`, `ActiveBooking`, `ProviderBookingCapability` | VERIFIED | `BookingOrchestratorTest` |
+| `app/src/main/java/.../domain/booking/BookingOrchestrator.kt` | Booking lifecycle & Beckn direct booking | `BookingOrchestrator`, `DefaultBookingOrchestrator` | VERIFIED | `BookingOrchestratorTest` |
+| `app/src/main/java/.../data/local/UserPreferencesRepository.kt` | Persistent user preferences | `UserPreferencesRepository`, `DataStoreUserPreferencesRepository` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../data/location/PedestrianRoutingService.kt` | Pedestrian foot routing & walkability | `PedestrianRoutingService`, `DefaultPedestrianRoutingService` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../data/location/PlacesSearchService.kt` | Transit hub search & recent history | `PlacesSearchService`, `DefaultPlacesSearchService`, `SearchResultItem` | VERIFIED | `PlacesSearchServiceTest` |
+| `app/src/main/java/.../ui/map/OsmConfig.kt` | OpenStreetMap configuration & attribution | `OsmConfig` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/map/OsmMapView.kt` | OpenStreetMap osmdroid Compose wrapper | `OsmMapView` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/ads/HopShareAdBanner.kt` | AdMob anchored adaptive banner & fallback | `HopShareAdBanner`, `FallbackSponsorBanner`, `AdConfig` | VERIFIED | `assembleDebug` |
+| `app/src/main/java/.../ui/components/PrimaryRidePreferenceSelector.kt` | Group Size vs Ride Type segmented toggle | `PrimaryRidePreferenceSelector`, `VehicleChip` | VERIFIED | `FareEnginePreferenceTest` |
+| `app/src/main/java/.../ui/components/DirectBookingDialog.kt` | Direct booking & partner handoff dialog | `DirectBookingDialog` | VERIFIED | `BookingOrchestratorTest` |
+| `app/src/main/java/.../ui/screen/LocationSelectionScreen.kt` | Uber-style location search & route lines | `LocationSelectionScreen`, `LocationRowItem` | VERIFIED | `PlacesSearchServiceTest` |
+| `docs/engineering/16_ADS_SETUP_GUIDE.md` | Google AdMob setup & monetization guide | Complete developer guide (Sections A–F) | VERIFIED | Documentation |
+| `app/src/test/java/.../BookingOrchestratorTest.kt` | Booking orchestration test suite | Tests for capabilities, lifecycle, idempotency | VERIFIED | `BookingOrchestratorTest` |
+| `app/src/test/java/.../FareEnginePreferenceTest.kt` | Preference modes & safety rules suite | Tests for Group Size, Ride Type, safety rules | VERIFIED | `FareEnginePreferenceTest` |
+| `app/src/test/java/.../PlacesSearchServiceTest.kt` | Search and autocomplete test suite | Tests for transit hubs, custom query, history | VERIFIED | `PlacesSearchServiceTest` |

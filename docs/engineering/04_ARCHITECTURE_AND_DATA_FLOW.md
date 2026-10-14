@@ -6,29 +6,29 @@ HopShare is built using a clean layered architecture adhering to Android modern 
 
 ```mermaid
 flowchart TD
-    subgraph UI ["Presentation Layer (Jetpack Compose)"]
+    subgraph UI ["Presentation Layer (Jetpack Compose - Map-First)"]
         Activity[MainActivity]
-        Nav[HopShareNavigation]
-        SearchVM[SearchViewModel]
-        ResultsVM[ResultsViewModel]
+        AppScaffold[HopShareApp]
+        MapView[HopShareMapView]
+        MapCanvas[InteractiveMapCanvas / GoogleMapsCanvas]
+        RoutePanel[FloatingRoutePanel]
+        BottomSheet[RideDiscoveryBottomSheet (Collapsed/Expanded/Results)]
+        SearchVM[RideSearchViewModel]
         HistoryVM[HistoryViewModel]
     end
 
     subgraph Domain ["Domain Layer (Business Logic & Pure Kotlin)"]
         CompareRidesUC[CompareRidesUseCase]
-        DiscoverPickupsUC[DiscoverPickupPointsUseCase]
         FareEngine[FareEngine & Normalizer]
-        HistoryUC[PriceHistoryUseCase]
-        Models[Domain Models: RideOption, LocationPoint, etc.]
+        HistoryUC[GetPriceHistoryUseCase]
+        Models[Domain Models: RideOption, LocationPoint, PickupPoint, etc.]
     end
 
     subgraph Data ["Data Layer (Repositories & Adapters)"]
-        RideRepo[RideComparisonRepository]
-        ProviderManager[ProviderManager (Bounded Concurrency)]
         CandidateGen[PickupCandidateGenerator]
-        WalkingEst[WalkingRouteEstimator]
-        HistoryRepo[PriceHistoryRepository]
-        LocalStore[PriceHistoryStorage / Local DB]
+        LocService[LocationService / DefaultLocationService]
+        ProviderManager[ProviderManager (Bounded Concurrency)]
+        HistoryRepo[PriceHistoryRepository / InMemoryPriceHistoryRepository]
     end
 
     subgraph Providers ["External Provider Adapters"]
@@ -40,21 +40,21 @@ flowchart TD
         Shoffr[ShoffrAdapter]
     end
 
-    Activity --> Nav
-    Nav --> SearchVM & ResultsVM & HistoryVM
-    ResultsVM --> CompareRidesUC
-    SearchVM --> DiscoverPickupsUC
+    Activity --> AppScaffold
+    AppScaffold --> MapView & RoutePanel & BottomSheet
+    MapView --> MapCanvas
+    AppScaffold --> SearchVM & HistoryVM
+    SearchVM --> CompareRidesUC
+    SearchVM --> LocService
     HistoryVM --> HistoryUC
 
     CompareRidesUC --> FareEngine
-    CompareRidesUC --> RideRepo
-    DiscoverPickupsUC --> CandidateGen
-    DiscoverPickupsUC --> WalkingEst
+    CompareRidesUC --> CandidateGen
+    CompareRidesUC --> ProviderManager
+    CompareRidesUC --> HistoryRepo
     HistoryUC --> HistoryRepo
 
-    RideRepo --> ProviderManager
     ProviderManager --> Uber & Ola & Rapido & NY & BluSmart & Shoffr
-    HistoryRepo --> LocalStore
 ```
 
 ## 2. Core Data Flow: Search to Recommendation

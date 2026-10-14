@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.google.android.gms.ads.MobileAds
 import com.sushanth.hopshare.ui.HopShareApp
 import com.sushanth.hopshare.ui.theme.HopShareTheme
 import com.sushanth.hopshare.ui.viewmodel.HistoryViewModel
@@ -14,7 +17,13 @@ class MainActivity : ComponentActivity() {
 
     private val searchViewModel: RideSearchViewModel by viewModels {
         val app = application as HopShareApplication
-        RideSearchViewModel.Factory(app.appContainer.compareRidesUseCase)
+        RideSearchViewModel.Factory(
+            compareRidesUseCase = app.appContainer.compareRidesUseCase,
+            locationService = app.appContainer.locationService,
+            placesSearchService = app.appContainer.placesSearchService,
+            bookingOrchestrator = app.appContainer.bookingOrchestrator,
+            preferencesRepository = app.appContainer.userPreferencesRepository
+        )
     }
 
     private val historyViewModel: HistoryViewModel by viewModels {
@@ -28,8 +37,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Initialize Google Mobile Ads SDK
+        MobileAds.initialize(this) {}
+
         setContent {
-            HopShareTheme {
+            val themeMode by searchViewModel.themeMode.collectAsState()
+            HopShareTheme(themeMode = themeMode) {
                 HopShareApp(
                     searchViewModel = searchViewModel,
                     historyViewModel = historyViewModel

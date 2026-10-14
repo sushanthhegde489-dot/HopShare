@@ -70,3 +70,23 @@ This roadmap breaks HopShare development into structured phases, milestones, and
 - [x] **TASK-902**: Run assembleDebug build (`./gradlew assembleDebug` — APK built: 19MB, 0 errors).
 - [x] **TASK-903**: Validate Package ID in APK metadata (`com.sushanth.hopshare`).
 - [x] **TASK-904**: Update documentation suite with verification evidence.
+
+## Phase 10: Map-First UI Redesign & Architecture Verification
+- [x] **TASK-1001**: Implement clean Location Service boundary (`LocationService`, `DefaultLocationService`, `NoOpLocationService`) supporting runtime location permissions and graceful manual pickup fallback.
+- [x] **TASK-1002**: Configure Google Maps SDK integration boundary (`MapCredentialsHelper`, `GoogleMapsCanvas`, and `HopShareMapView`) with safe offline fallback when API key is unprovisioned.
+- [x] **TASK-1003**: Implement high-contrast interactive dark vector map canvas (`InteractiveMapCanvas`) with pan/zoom gestures, planar Mercator projection, walking radius circle, route polyline, and candidate pins.
+- [x] **TASK-1004**: Implement Floating Route Search Panel (`FloatingRoutePanel`) with editable fields, manual/GPS badges, swap action, and popular transit hub pills.
+- [x] **TASK-1005**: Implement Draggable Bottom Sheet (`RideDiscoveryBottomSheet`) with 3 states (`COLLAPSED`, `EXPANDED`, `RESULTS`) preserving the interactive map underneath during comparisons.
+- [x] **TASK-1006**: Update `RideSearchViewModel` with reactive candidate updates, sheet states, location retrieval, and structured coroutine cancellation.
+- [x] **TASK-1007**: Author new unit tests for ViewModel states, candidate selection, location fallback, and map projection (`RideSearchViewModelTest`, `MapArchitectureTest` — 37 total tests passing).
+- [x] **TASK-1008**: Build and verify debug APK (`./gradlew assembleDebug` — 20MB, verified Package ID `com.sushanth.hopshare`).
+
+## Phase 11: Complete Map, Booking, Settings & Monetization Implementation
+- [x] **TASK-1101**: OpenStreetMap (OSM) integration via `osmdroid` with Mapnik tile provider, attribution overlay (`© OpenStreetMap contributors`), camera controls, and replaceable pedestrian routing service interface (`PedestrianRoutingService`).
+- [x] **TASK-1102**: Dedicated Uber-style location selection screen (`LocationSelectionScreen`) with vertical route connector line, swap button, clear button, current GPS action, map pin drop, saved home/work, recent history, and debounced transit hub search.
+- [x] **TASK-1103**: Primary ride preference selector (`PrimaryRidePreferenceSelector`) with mutually exclusive toggle: Group Size (Passenger Count) vs Ride Type (Vehicle Category). Domain safety checks strictly rejecting multi-passenger groups selecting a bike.
+- [x] **TASK-1104**: Comprehensive 6-provider capability investigation and honest booking architecture (`BookingOrchestrator`, `BookingModels`, `DirectBookingDialog`): Beckn protocol direct in-app booking for Namma Yatri, transparent official deep-link handoff for Uber, Ola, Rapido, BluSmart, Shoffr.
+- [x] **TASK-1105**: Comprehensive grouped settings menu (`SettingsScreen`) with Jetpack DataStore persistence (`UserPreferencesRepository` for theme, preference mode, group size, walking radius, saved home/work, currency, distance units).
+- [x] **TASK-1106**: Anchored adaptive Google AdMob bottom banner (`HopShareAdBanner`) with official test ID (`ca-app-pub-3940256099942544/6300978111`), graceful fallback sponsor banner, and sensitive transaction step concealment.
+- [x] **TASK-1107**: Author complete developer guide `docs/engineering/16_ADS_SETUP_GUIDE.md` (Sections A through F).
+- [x] **TASK-1108**: Automated testing expansion (46 unit tests passing across 11 test suites) and debug APK assembly (`assembleDebug` — 25MB, verified package `com.sushanth.hopshare`).

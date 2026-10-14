@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sushanth.hopshare.domain.model.RideOption
 import com.sushanth.hopshare.domain.model.VehicleCategory
+import com.sushanth.hopshare.ui.components.FilterTabPill
 import com.sushanth.hopshare.ui.components.HeroRecommendationCard
 import com.sushanth.hopshare.ui.components.RideOptionCard
 import com.sushanth.hopshare.ui.components.SponsoredPlacementCard
@@ -332,28 +333,5 @@ fun ResultsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun FilterTabPill(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) EmeraldPrimary else Slate900,
-        border = BorderStroke(1.dp, if (isSelected) EmeraldPrimary else Slate700),
-        modifier = modifier.clickable { onClick() }
-    ) {
-        Text(
-            text = label,
-            color = if (isSelected) Slate950 else Slate200,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
     }
 }

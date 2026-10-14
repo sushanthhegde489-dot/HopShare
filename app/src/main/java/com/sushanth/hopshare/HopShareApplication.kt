@@ -10,6 +10,6 @@ class HopShareApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        appContainer = DefaultAppContainer()
+        appContainer = DefaultAppContainer(this)
     }
 }

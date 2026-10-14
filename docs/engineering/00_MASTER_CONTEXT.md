@@ -58,8 +58,10 @@ Traditional aggregators or single-provider apps restrict users to their immediat
 A feature is complete only when implemented, verified with automated unit/integration tests, edge cases handled, and documented in traceability logs.
 
 ## 9. Current Project Status
-- **Current Milestone**: Phase 0 (Discovery & Baseline Verification complete) -> Phase 1 (Product Architecture & Foundation).
-- **Toolchain Verified**: OpenJDK 25 + Gradle 9.6.0 + AGP 9.4.1 unit test run succeeded.
+- **Current Milestone**: Phase 11 (Complete Map, Booking, Settings & Monetization Implementation).
+- **Toolchain Verified**: OpenJDK 25 + Gradle 9.6.0 + AGP 9.4.1.
+- **Unit Tests**: 46 unit tests passing across 11 suites (0 failures, 0 errors).
+- **Debug Artifact**: `app/build/outputs/apk/debug/app-debug.apk` (25MB), verified package `com.sushanth.hopshare`.
 - **Git Repository**: Initialized and tracked locally.
 
 ## 10. Links to Engineering Documents
@@ -78,3 +80,4 @@ A feature is complete only when implemented, verified with automated unit/integr
 - [13_FARE_ENGINE_SPECIFICATION.md](file:///home/sushanth/AndroidStudioProjects/HopShare/docs/engineering/13_FARE_ENGINE_SPECIFICATION.md)
 - [14_DATA_GOVERNANCE.md](file:///home/sushanth/AndroidStudioProjects/HopShare/docs/engineering/14_DATA_GOVERNANCE.md)
 - [15_ADAPTIVE_PLAN_HISTORY.md](file:///home/sushanth/AndroidStudioProjects/HopShare/docs/engineering/15_ADAPTIVE_PLAN_HISTORY.md)
+- [16_ADS_SETUP_GUIDE.md](file:///home/sushanth/AndroidStudioProjects/HopShare/docs/engineering/16_ADS_SETUP_GUIDE.md)

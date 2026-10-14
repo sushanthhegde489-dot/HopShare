@@ -14,32 +14,39 @@ HopShare follows a minimal, functional, and information-dense design language in
   - Badges: 11sp uppercase tracking for provider names and capacity (`AUTORICKSHAW • 3 SEATS`).
 
 ## 2. Screen Hierarchy & Navigation
-1. **Search & Plan Screen (`SearchScreen`)**:
-   - Origin / Pickup selector (with "Use My Current Location" button and fast presets: Indiranagar, Koramangala, Airport, Railway Station).
-   - Destination selector.
-   - Passenger Group Selector (1 to 6+ with interactive chips/stepper).
-   - Maximum Walking Radius (Chips: `0m`, `150m`, `300m`, `500m`, `800m`).
-   - "Compare Rides" prominent primary action button.
-2. **Comparison & Discovery Screen (`ResultsScreen`)**:
-   - **Hero Recommendation Banner**: Prominently highlights the cheapest overall choice.
-     - E.g.: *"Walk 120m to Corner Bakery — Save ₹65 with Rapido Auto"*.
-   - **Pickup Point Filter Tabs**: Toggle between "At Current Pickup" vs "Best Nearby Pickups".
-   - **Provider Comparison Cards**:
-     - Provider logo/badge (Uber, Ola, Rapido, Namma Yatri, BluSmart, Shoffr).
-     - Vehicle type & capacity (`Sedan • 4 Seats`).
-     - Estimated arrival / pickup wait (`ETA 3 mins`).
-     - Total Fare (`₹215`).
-     - Walking distance & estimated time (`120m • ~2 min walk`).
-     - "Book Ride" CTA button triggering native app intent or web fallback.
-   - **Sponsored Placement Card**: Clearly designated `SPONSORED` card cleanly separated from organic results.
-3. **Price History & Trends Screen (`HistoryScreen`)**:
+1. **Map-First Ride Discovery Home (`HopShareApp` / `HopShareMapView`)**:
+   - **Dominant Map Canvas**: Occupies full screen behind floating controls.
+     - Supports live Google Maps Compose when API key is provided.
+     - High-contrast interactive vector map canvas (`InteractiveMapCanvas`) fallback when uncredentialed: pan & pinch-to-zoom gestures, planar Mercator projection, animated pulsing pickup pin, cyan destination marker, route connector line, walking radius boundary ring, and candidate pickup markers with distance/savings tags.
+   - **Floating Route Search Panel (`FloatingRoutePanel`)**:
+     - Elevated card floating at the top of the canvas.
+     - Editable pickup field with location icon, GPS / Manual indicator badges, and one-tap current GPS trigger.
+     - Editable destination field with destination icon.
+     - Visual route connector with quick swap button.
+     - Popular transit hub quick selection chips (Indiranagar, Koramangala, MG Road, Majestic, Whitefield, Kempegowda Airport BLR).
+   - **Draggable Bottom Sheet (`RideDiscoveryBottomSheet`)**:
+     - **Collapsed State**: "Find your best ride" header, group size & walking distance badges, prominent emerald "Compare" CTA.
+     - **Expanded State**: Group size passenger selector (1 to 6+), walking radius tolerance chips (0m to 800m), nearby candidate pickup discovery strip, and "Compare Rides" CTA.
+     - **Results State (Map Preserved Underneath)**:
+       - Header with route summary, passenger count, refresh action, and back button.
+       - **Hero Recommendation Banner**: Prominently highlights the cheapest overall choice with massive fare typography and net walking savings.
+       - **Pickup Savings Filter Tabs / Carousel**: Toggle between doorstep and nearby candidate spots with walking minutes and savings.
+       - **Vehicle Category Filter Pills**: Filter by Auto, Cab, EV, XL.
+       - **Compact Ride Option Rows**: Consistent provider badges, vehicle capacity, ETA, walking distance, total fare, and "Book" button.
+       - **Sponsored Placement Card**: Clearly designated `SPONSORED` card isolated from organic fare rankings.
+2. **Price History & Trends Screen (`HistoryScreen`)**:
    - Route selector.
    - Historical fare distribution (Lowest recorded, Median, Highest recorded).
-   - Sample recency & surge hour indicators.
+   - Provider average fare breakdown.
    - Transparent disclaimer: *"Historical data is observational and does not guarantee current provider pricing"*.
+   - Local data clear action.
+3. **Settings & Data Governance Screen (`SettingsScreen`)**:
+   - Application integrity and build verification.
+   - Privacy guarantees (zero background location, 1km spatial truncation).
+   - Local storage records count and immediate data purge button.
 
 ## 3. Responsive States & Accessibility
-- **Loading State**: Shimmer cards with subtle animation; no infinite blocking spinner.
-- **Partial Failure State**: If Ola or BluSmart times out, display an alert chip: *"BluSmart timed out. Showing remaining 5 providers."*
-- **Empty State**: If passenger count is 6 and no 6-seater vehicles are available within the walking limit, clearly state: *"No single vehicle fits 6 passengers within 300m. Consider booking 2 standard cabs."*
-- **Accessibility**: Screen reader semantics on all buttons; high-contrast ratios (≥ 4.5:1).
+- **Loading State**: Subtle spinner with scanning indicators for all 6 providers.
+- **Partial Failure State**: If a provider times out, display an alert chip without blocking remaining provider results.
+- **Empty State**: If no vehicles match the passenger group size within walking limits, state clearly: *"No single vehicle fits your party within the walking limit."*
+- **Accessibility**: Screen reader semantics on all buttons; high-contrast ratios (≥ 4.5:1); minimum 48dp touch targets.

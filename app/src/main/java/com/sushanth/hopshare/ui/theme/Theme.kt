@@ -7,45 +7,87 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldPrimary,
-    onPrimary = Slate950,
-    primaryContainer = EmeraldDark,
-    onPrimaryContainer = White,
-    secondary = CyanAccent,
-    onSecondary = Slate950,
-    background = Slate950,
-    onBackground = Slate200,
-    surface = Slate900,
-    onSurface = Slate200,
-    surfaceVariant = Slate800,
-    onSurfaceVariant = Slate400,
-    outline = Slate700,
-    error = RoseAlert
+    onPrimary = Color(0xFF042118),
+    primaryContainer = MaroonContainer,
+    onPrimaryContainer = MaroonContainerLight,
+
+    secondary = RoseAccent,
+    onSecondary = Color(0xFF3B0718),
+    secondaryContainer = Color(0xFF5A1C30),
+    onSecondaryContainer = Color(0xFFFFD9E2),
+
+    tertiary = PeachAccent,
+    onTertiary = Color(0xFF3A0E06),
+
+    background = DarkCanvasBackground,
+    onBackground = DarkCanvasOnBackground,
+
+    surface = DarkCanvasSurface,
+    onSurface = DarkCanvasOnSurface,
+
+    surfaceVariant = DarkCanvasSurfaceVariant,
+    onSurfaceVariant = DarkCanvasOnSurfaceVariant,
+
+    surfaceContainer = DarkCanvasSurfaceContainer,
+
+    outline = DarkCanvasOutline,
+    outlineVariant = DarkCanvasOutlineVariant,
+
+    error = RoseAlert,
+    onError = Color(0xFF690005)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = EmeraldPrimary,
-    onPrimary = White,
+    onPrimary = Color.White,
     primaryContainer = EmeraldLight,
-    onPrimaryContainer = Slate950,
-    secondary = CyanAccent,
-    onSecondary = White,
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF64748B),
-    outline = Color(0xFFCBD5E1),
-    error = RoseAlert
+    onPrimaryContainer = Color(0xFF042118),
+
+    secondary = MaroonPrimary,
+    onSecondary = Color.White,
+    secondaryContainer = MaroonContainerLight,
+    onSecondaryContainer = MaroonDark,
+
+    tertiary = PeachDark,
+    onTertiary = Color.White,
+
+    background = LightCanvasBackground,
+    onBackground = LightCanvasOnBackground,
+
+    surface = LightCanvasSurface,
+    onSurface = LightCanvasOnSurface,
+
+    surfaceVariant = LightCanvasSurfaceVariant,
+    onSurfaceVariant = LightCanvasOnSurfaceVariant,
+
+    surfaceContainer = LightCanvasSurfaceContainer,
+
+    outline = LightCanvasOutline,
+    outlineVariant = LightCanvasOutlineVariant,
+
+    error = RoseAlert,
+    onError = Color.White
 )
 
 @Composable
 fun HopShareTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
+    val darkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
     MaterialTheme(

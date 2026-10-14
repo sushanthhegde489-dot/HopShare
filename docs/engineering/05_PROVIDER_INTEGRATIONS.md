@@ -60,3 +60,18 @@ This document records the exact capability, technical specifications, authentica
 ### Shoffr
 - Web Fallback:
   `https://shoffr.in/book?pickup={origin_name}&dropoff={dest_name}`
+
+---
+
+## 4. Direct In-App Booking Architecture & Beckn Open Network
+
+### 1. Capability Realities Across Providers
+- **Namma Yatri**: Built on the open-source Beckn mobility specification (Beckn BAP/BPP gateway). Direct in-app booking is architecturally supported via open JSON RPC schemas (`/search`, `/select`, `/init`, `/confirm`, `/status`, `/cancel`). Fares are settled directly with driver upon trip completion.
+- **Uber**: Consumer booking APIs are strictly gated behind official commercial partner programs requiring OAuth 2.0 user authorization, client credentials, and server-side secret management. HopShare uses transparent deep-link handoff (`OFFICIAL_DEEPLINK_HANDOFF`).
+- **Ola / Rapido / BluSmart**: Gated behind private app session tokens and anti-bot protections. HopShare enforces honest deep-link handoff rather than scraping or spoofing private app sessions.
+- **Shoffr**: Premium fleet dispatch managed via web portal (`OFFICIAL_WEB_PORTAL`).
+
+### 2. State Progression & Idempotency Safeguards
+HopShare manages in-app booking state through `BookingOrchestrator`:
+- `INITIALIZING` -> `AWAITING_USER_CONFIRMATION` -> `CONFIRMING` -> `BOOKED` -> `CANCELLED` / `FAILED`.
+- Every booking request is accompanied by a unique UUID `idempotencyToken`. Duplicate taps or concurrent requests return the existing active booking instance rather than initiating duplicate orders.

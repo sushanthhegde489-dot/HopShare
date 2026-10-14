@@ -27,7 +27,9 @@ class CompareRidesUseCase(
         origin: LocationPoint,
         destination: LocationPoint,
         passengers: Int,
-        maxWalkingDistanceMeters: Double
+        maxWalkingDistanceMeters: Double,
+        primaryMode: com.sushanth.hopshare.data.local.RidePreferenceMode = com.sushanth.hopshare.data.local.RidePreferenceMode.PASSENGER_COUNT,
+        preferredVehicleCategory: com.sushanth.hopshare.domain.model.VehicleCategory? = null
     ): RideComparisonResult = coroutineScope {
         // 1. Discover plausible pickup points within user's walking tolerance
         val candidates = PickupCandidateGenerator.generateCandidates(origin, maxWalkingDistanceMeters)
@@ -50,10 +52,12 @@ class CompareRidesUseCase(
         }
 
         // 3. Normalization, capacity filtering, walking radius enforcement, and ranking
-        val (recommended, rankedRides) = FareEngine.rankAndRecommend(
+        val (recommended, rankedRides) = FareEngine.rankAndRecommendWithPreference(
             rawOptions = allRawOptions,
             requiredPassengers = passengers,
-            maxWalkingDistanceMeters = maxWalkingDistanceMeters
+            maxWalkingDistanceMeters = maxWalkingDistanceMeters,
+            primaryMode = primaryMode,
+            preferredVehicleCategory = preferredVehicleCategory
         )
 
         // 4. Record anonymized observations for historical trend analysis

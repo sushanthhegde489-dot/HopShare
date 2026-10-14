@@ -69,15 +69,56 @@ object FareEngine {
         requiredPassengers: Int,
         maxWalkingDistanceMeters: Double
     ): Pair<RideOption?, List<RideOption>> {
-        val capacityFiltered = filterByCapacity(rawOptions, requiredPassengers)
+        return rankAndRecommendWithPreference(
+            rawOptions = rawOptions,
+            requiredPassengers = requiredPassengers,
+            maxWalkingDistanceMeters = maxWalkingDistanceMeters,
+            primaryMode = com.sushanth.hopshare.data.local.RidePreferenceMode.PASSENGER_COUNT,
+            preferredVehicleCategory = null
+        )
+    }
+
+    /**
+     * Enhanced pipeline incorporating primary preference modes:
+     * - Mode 1 (RIDE_TYPE): strictly checks passenger capacity safety before recommending.
+     *   Never recommends an undersized vehicle (e.g. 2+ passengers on a Bike).
+     * - Mode 2 (PASSENGER_COUNT): filters all providers by verified group capacity.
+     */
+    fun rankAndRecommendWithPreference(
+        rawOptions: List<RideOption>,
+        requiredPassengers: Int,
+        maxWalkingDistanceMeters: Double,
+        primaryMode: com.sushanth.hopshare.data.local.RidePreferenceMode,
+        preferredVehicleCategory: com.sushanth.hopshare.domain.model.VehicleCategory?
+    ): Pair<RideOption?, List<RideOption>> {
+        require(requiredPassengers >= 1) { "Passenger count must be at least 1, received $requiredPassengers" }
+
+        // Step 1: Apply primary preference filtering with strict capacity safety
+        val preFilteredOptions = if (primaryMode == com.sushanth.hopshare.data.local.RidePreferenceMode.RIDE_TYPE && preferredVehicleCategory != null) {
+            // Safety rule: Never recommend an undersized vehicle
+            if (requiredPassengers > preferredVehicleCategory.maxPassengers) {
+                // Category cannot safely accommodate requested passengers
+                return Pair(null, emptyList())
+            }
+            rawOptions.filter { it.vehicleCategory == preferredVehicleCategory }
+        } else {
+            rawOptions
+        }
+
+        // Step 2: Capacity check (must support required passengers)
+        val capacityFiltered = filterByCapacity(preFilteredOptions, requiredPassengers)
+
+        // Step 3: Walking radius constraint
         val distanceFiltered = filterByWalkingDistance(capacityFiltered, maxWalkingDistanceMeters)
 
         if (distanceFiltered.isEmpty()) {
             return Pair(null, emptyList())
         }
 
+        // Step 4: Net savings calculation
         val withSavings = computeSavings(distanceFiltered)
 
+        // Step 5: Multi-attribute deterministic ranking
         val sortedOptions = withSavings.sortedWith(
             compareBy<RideOption> { it.totalFare }
                 .thenBy { it.pickupPoint.walkingDistanceMeters }
