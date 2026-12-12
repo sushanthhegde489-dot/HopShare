@@ -1,12 +1,20 @@
 package com.sushanth.hopshare.domain.fare
 
+import com.sushanth.hopshare.data.local.RidePreferenceMode
 import com.sushanth.hopshare.domain.model.RideOption
+import com.sushanth.hopshare.domain.model.VehicleCategory
+import kotlin.math.roundToLong
 
 /**
  * Deterministic fare calculation, capacity filtering, walking radius enforcement,
  * savings calculation, and multi-criteria recommendation ranking engine.
  */
 object FareEngine {
+
+    private val RIDE_OPTION_COMPARATOR = compareBy<RideOption> { it.totalFare }
+        .thenBy { it.pickupPoint.walkingDistanceMeters }
+        .thenBy { it.estimatedWaitMinutes }
+        .thenBy { it.provider.name }
 
     /**
      * Filters ride options strictly by passenger count capacity.
@@ -35,22 +43,31 @@ object FareEngine {
     }
 
     /**
-     * Computes net savings for alternative pickup locations against the baseline
-     * cheapest eligible option at the user's original pickup location.
+     * Computes savings for alternative pickup locations against the cheapest ride of the
+     * same vehicle category at the user's original pickup. Comparing against the same category
+     * keeps a cheap doorstep bike from zeroing out the walking savings shown on every cab.
      */
     fun computeSavings(
         options: List<RideOption>
     ): List<RideOption> {
-        val originalPickupOptions = options.filter { it.pickupPoint.isOriginalPickup }
-        val baselineCheapestFare = originalPickupOptions.minOfOrNull { it.totalFare }
+        val doorstepCheapestByCategory = HashMap<VehicleCategory, Double>()
+        for (option in options) {
+            if (option.pickupPoint.isOriginalPickup) {
+                val current = doorstepCheapestByCategory[option.vehicleCategory]
+                if (current == null || option.totalFare < current) {
+                    doorstepCheapestByCategory[option.vehicleCategory] = option.totalFare
+                }
+            }
+        }
 
         return options.map { option ->
-            if (option.pickupPoint.isOriginalPickup || baselineCheapestFare == null) {
-                option.copy(savingsAgainstOriginalPickup = 0.0)
+            val baseline = doorstepCheapestByCategory[option.vehicleCategory]
+            val savings = if (option.pickupPoint.isOriginalPickup || baseline == null) {
+                0.0
             } else {
-                val savings = (baselineCheapestFare - option.totalFare).coerceAtLeast(0.0)
-                option.copy(savingsAgainstOriginalPickup = savings)
+                (baseline - option.totalFare).coerceAtLeast(0.0)
             }
+            if (savings == option.savingsAgainstOriginalPickup) option else option.copy(savingsAgainstOriginalPickup = savings)
         }
     }
 
@@ -73,7 +90,7 @@ object FareEngine {
             rawOptions = rawOptions,
             requiredPassengers = requiredPassengers,
             maxWalkingDistanceMeters = maxWalkingDistanceMeters,
-            primaryMode = com.sushanth.hopshare.data.local.RidePreferenceMode.PASSENGER_COUNT,
+            primaryMode = RidePreferenceMode.PASSENGER_COUNT,
             preferredVehicleCategory = null
         )
     }
@@ -88,43 +105,36 @@ object FareEngine {
         rawOptions: List<RideOption>,
         requiredPassengers: Int,
         maxWalkingDistanceMeters: Double,
-        primaryMode: com.sushanth.hopshare.data.local.RidePreferenceMode,
-        preferredVehicleCategory: com.sushanth.hopshare.domain.model.VehicleCategory?
+        primaryMode: RidePreferenceMode,
+        preferredVehicleCategory: VehicleCategory?
     ): Pair<RideOption?, List<RideOption>> {
         require(requiredPassengers >= 1) { "Passenger count must be at least 1, received $requiredPassengers" }
+        require(maxWalkingDistanceMeters >= 0.0) { "Walking distance cannot be negative" }
 
-        // Step 1: Apply primary preference filtering with strict capacity safety
-        val preFilteredOptions = if (primaryMode == com.sushanth.hopshare.data.local.RidePreferenceMode.RIDE_TYPE && preferredVehicleCategory != null) {
-            // Safety rule: Never recommend an undersized vehicle
-            if (requiredPassengers > preferredVehicleCategory.maxPassengers) {
-                // Category cannot safely accommodate requested passengers
-                return Pair(null, emptyList())
-            }
-            rawOptions.filter { it.vehicleCategory == preferredVehicleCategory }
-        } else {
-            rawOptions
-        }
-
-        // Step 2: Capacity check (must support required passengers)
-        val capacityFiltered = filterByCapacity(preFilteredOptions, requiredPassengers)
-
-        // Step 3: Walking radius constraint
-        val distanceFiltered = filterByWalkingDistance(capacityFiltered, maxWalkingDistanceMeters)
-
-        if (distanceFiltered.isEmpty()) {
+        if (primaryMode == RidePreferenceMode.RIDE_TYPE &&
+            preferredVehicleCategory != null &&
+            requiredPassengers > preferredVehicleCategory.maxPassengers
+        ) {
             return Pair(null, emptyList())
         }
 
-        // Step 4: Net savings calculation
-        val withSavings = computeSavings(distanceFiltered)
+        // Single-pass filter combining preference mode, passenger capacity, and walking distance
+        val eligibleFiltered = rawOptions.filter { option ->
+            val matchesCategory = primaryMode != RidePreferenceMode.RIDE_TYPE ||
+                    preferredVehicleCategory == null ||
+                    option.vehicleCategory == preferredVehicleCategory
+            val fitsCapacity = option.capacity >= requiredPassengers
+            val withinWalkLimit = option.pickupPoint.isOriginalPickup ||
+                    option.pickupPoint.walkingDistanceMeters <= maxWalkingDistanceMeters
+            matchesCategory && fitsCapacity && withinWalkLimit
+        }
 
-        // Step 5: Multi-attribute deterministic ranking
-        val sortedOptions = withSavings.sortedWith(
-            compareBy<RideOption> { it.totalFare }
-                .thenBy { it.pickupPoint.walkingDistanceMeters }
-                .thenBy { it.estimatedWaitMinutes }
-                .thenBy { it.provider.name }
-        )
+        if (eligibleFiltered.isEmpty()) {
+            return Pair(null, emptyList())
+        }
+
+        val withSavings = computeSavings(eligibleFiltered)
+        val sortedOptions = withSavings.sortedWith(RIDE_OPTION_COMPARATOR)
 
         val bestOption = sortedOptions.first()
         val recommendationReason = buildRecommendationReason(bestOption)
@@ -135,8 +145,10 @@ object FareEngine {
                     isCheapestEligible = true,
                     recommendationReason = recommendationReason
                 )
-            } else {
+            } else if (option.isCheapestEligible || option.recommendationReason != null) {
                 option.copy(isCheapestEligible = false, recommendationReason = null)
+            } else {
+                option
             }
         }
 
@@ -144,8 +156,8 @@ object FareEngine {
     }
 
     private fun buildRecommendationReason(option: RideOption): String {
-        return if (option.savingsAgainstOriginalPickup > 0.0 && !option.pickupPoint.isOriginalPickup) {
-            "Walk ${Math.round(option.pickupPoint.walkingDistanceMeters)}m to save ₹${Math.round(option.savingsAgainstOriginalPickup)} with ${option.provider.displayName} ${option.vehicleCategory.displayName}"
+        return if (option.hasMeaningfulSavings && !option.pickupPoint.isOriginalPickup) {
+            "Walk ${option.pickupPoint.walkingDistanceMeters.roundToLong()}m to save ₹${option.savingsAgainstOriginalPickup.roundToLong()} with ${option.provider.displayName} ${option.vehicleCategory.displayName}"
         } else {
             "Cheapest ride right at your pickup location with ${option.provider.displayName} ${option.vehicleCategory.displayName}"
         }

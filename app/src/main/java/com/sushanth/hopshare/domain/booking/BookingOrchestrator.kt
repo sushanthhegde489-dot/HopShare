@@ -2,6 +2,7 @@ package com.sushanth.hopshare.domain.booking
 
 import com.sushanth.hopshare.domain.model.ProviderType
 import com.sushanth.hopshare.domain.model.RideOption
+import com.sushanth.hopshare.domain.model.VehicleCategory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,14 +17,23 @@ interface BookingOrchestrator {
     suspend fun clearActiveBooking()
 }
 
-class DefaultBookingOrchestrator : BookingOrchestrator {
+/**
+ * [capabilities] decides which providers may book inside HopShare. The in-app flow below is a simulation
+ * (made-up driver, plate and PIN), so production keeps every provider on handoff until a real Namma Yatri
+ * Beckn integration exists. Tests pass [SIMULATED_NAMMA_YATRI_CAPABILITIES] to exercise the state machine.
+ */
+class DefaultBookingOrchestrator(
+    private val capabilities: Map<ProviderType, ProviderBookingCapability> = CAPABILITIES
+) : BookingOrchestrator {
 
     private val _activeBookingFlow = MutableStateFlow<ActiveBooking?>(null)
     override val activeBookingFlow: StateFlow<ActiveBooking?> = _activeBookingFlow.asStateFlow()
 
-    private val processedTokens = mutableSetOf<String>()
+    private val processedTokens = LinkedHashSet<String>()
 
     companion object {
+        private const val MAX_STORED_TOKENS = 200
+
         // Honest Capability Registry across all 6 mobility providers
         val CAPABILITIES = mapOf(
             ProviderType.UBER to ProviderBookingCapability(
@@ -55,12 +65,13 @@ class DefaultBookingOrchestrator : BookingOrchestrator {
             ),
             ProviderType.NAMMA_YATRI to ProviderBookingCapability(
                 provider = ProviderType.NAMMA_YATRI,
-                bookingMethod = BookingMethodType.DIRECT_API_OR_OPEN_NETWORK,
-                supportsDirectInAppBooking = true, // Open Mobility / Beckn protocol open gateway compatible
-                apiAvailabilityStatus = "Open Mobility Protocol (Beckn standard BAP/BPP open network)",
+                bookingMethod = BookingMethodType.OFFICIAL_DEEPLINK_HANDOFF,
+                // Beckn makes direct booking possible, but no BAP gateway is integrated yet: hand off, never fake it.
+                supportsDirectInAppBooking = false,
+                apiAvailabilityStatus = "Open Mobility Protocol (Beckn) - integration pending",
                 authenticationRequirement = "Beckn BAP network key header",
-                cancellationSupported = true,
-                fallbackActionLabel = "Book on Open Network / Deep Link"
+                cancellationSupported = false,
+                fallbackActionLabel = "Open in Namma Yatri"
             ),
             ProviderType.BLUSMART to ProviderBookingCapability(
                 provider = ProviderType.BLUSMART,
@@ -81,10 +92,20 @@ class DefaultBookingOrchestrator : BookingOrchestrator {
                 fallbackActionLabel = "Book on Shoffr.in Web Portal"
             )
         )
+
+        /** Simulated Beckn booking for Namma Yatri. Tests and demos only. */
+        val SIMULATED_NAMMA_YATRI_CAPABILITIES = CAPABILITIES + (
+            ProviderType.NAMMA_YATRI to CAPABILITIES.getValue(ProviderType.NAMMA_YATRI).copy(
+                bookingMethod = BookingMethodType.DIRECT_API_OR_OPEN_NETWORK,
+                supportsDirectInAppBooking = true,
+                cancellationSupported = true,
+                fallbackActionLabel = "Book on Open Network / Deep Link"
+            )
+        )
     }
 
     override fun getCapability(provider: ProviderType): ProviderBookingCapability {
-        return CAPABILITIES[provider] ?: ProviderBookingCapability(
+        return capabilities[provider] ?: ProviderBookingCapability(
             provider = provider,
             bookingMethod = BookingMethodType.OFFICIAL_DEEPLINK_HANDOFF,
             supportsDirectInAppBooking = false,
@@ -110,16 +131,24 @@ class DefaultBookingOrchestrator : BookingOrchestrator {
             )
         }
 
-        // Idempotency check to prevent duplicate clicks / charges
-        if (processedTokens.contains(idempotencyToken)) {
-            val existing = _activeBookingFlow.value
-            if (existing != null && existing.idempotencyToken == idempotencyToken) {
-                return Result.success(existing)
+        // Synchronized idempotency check with bounded token history to prevent memory leaks
+        synchronized(processedTokens) {
+            if (processedTokens.contains(idempotencyToken)) {
+                val existing = _activeBookingFlow.value
+                if (existing != null && existing.idempotencyToken == idempotencyToken) {
+                    return Result.success(existing)
+                }
+                return Result.failure(IllegalStateException("Booking already processed for idempotency token: $idempotencyToken"))
             }
-            return Result.failure(IllegalStateException("Booking already processed for idempotency token: $idempotencyToken"))
+            if (processedTokens.size >= MAX_STORED_TOKENS) {
+                val iterator = processedTokens.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+            processedTokens.add(idempotencyToken)
         }
-
-        processedTokens.add(idempotencyToken)
 
         val bookingId = "HOP-${UUID.randomUUID().toString().take(8).uppercase()}"
         val initialBooking = ActiveBooking(
@@ -143,6 +172,15 @@ class DefaultBookingOrchestrator : BookingOrchestrator {
             return Result.failure(IllegalStateException("Cannot confirm booking in state ${current.state}"))
         }
 
+        val vehicleModelLabel = when (current.rideOption.vehicleCategory) {
+            VehicleCategory.AUTO -> "Bajaj RE Auto (Open Mobility Network)"
+            VehicleCategory.CAB_ECONOMY -> "Tata Tiago / WagonR (Open Mobility Network)"
+            VehicleCategory.CAB_SEDAN -> "Maruti Swift Dzire (Open Mobility Network)"
+            VehicleCategory.CAB_XL -> "Toyota Innova Crysta (Open Mobility Network)"
+            VehicleCategory.BIKE -> "TVS Apache Moto (Open Mobility Network)"
+            VehicleCategory.LUXURY_EV -> "BYD e6 Electric (Open Mobility Network)"
+        }
+
         // Execute Open Mobility / Beckn protocol direct booking sequence
         val confirmed = current.copy(
             state = BookingState.BOOKED,
@@ -150,8 +188,8 @@ class DefaultBookingOrchestrator : BookingOrchestrator {
             driverName = "Manjunath Gowda",
             driverRating = 4.91,
             vehiclePlate = "KA 05 AJ 7741",
-            vehicleModel = "Bajaj RE Auto (Open Mobility Network)",
-            etaMinutes = 3
+            vehicleModel = vehicleModelLabel,
+            etaMinutes = current.rideOption.estimatedWaitMinutes
         )
 
         _activeBookingFlow.value = confirmed

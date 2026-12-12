@@ -1,42 +1,71 @@
 package com.sushanth.hopshare.ui.screen
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.AddRoad
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Park
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,18 +73,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.sushanth.hopshare.data.location.SearchResultItem
 import com.sushanth.hopshare.domain.model.LocationPoint
-import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.MaroonPrimary
-import com.sushanth.hopshare.ui.theme.PeachAccent
-import com.sushanth.hopshare.ui.theme.RoseAccent
+import com.sushanth.hopshare.ui.components.DottedConnector
+import com.sushanth.hopshare.ui.components.DropDot
+import com.sushanth.hopshare.ui.components.PickupDot
+import com.sushanth.hopshare.ui.components.formatDistance
 
+/**
+ * Rapido-style place search: stacked pickup/drop fields joined by a dotted line, quick chips
+ * (select on map, current location, saved places) and a flat list of recent and suggested places.
+ */
 @Composable
 fun LocationSelectionScreen(
     currentPickup: LocationPoint,
@@ -64,7 +100,7 @@ fun LocationSelectionScreen(
     onPickupSelected: (LocationPoint) -> Unit,
     onDestinationSelected: (LocationPoint) -> Unit,
     onSwapLocations: () -> Unit,
-    onSelectOnMapClicked: () -> Unit,
+    onSelectOnMapClicked: (isDestination: Boolean) -> Unit,
     onUseCurrentLocationClicked: () -> Unit,
     savedHome: LocationPoint?,
     savedWork: LocationPoint?,
@@ -74,323 +110,220 @@ fun LocationSelectionScreen(
     onQueryChanged: (String) -> Unit,
     onClearRecentHistory: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDestinationChosen: Boolean = true,
+    onSearchTargetChanged: (isDestination: Boolean) -> Unit = {},
+    isLoading: Boolean = false,
+    isOffline: Boolean = false,
+    /** Picks a search result; Google results need their coordinates fetched first (see RideSearchViewModel). */
+    onSearchResultSelected: ((SearchResultItem, isDestination: Boolean) -> Unit)? = null
 ) {
-    var activeTargetIsDest by remember { mutableStateOf(isSelectingDestination) }
+    var activeTargetIsDest by remember(isSelectingDestination) { mutableStateOf(isSelectingDestination) }
+    val pickupFocusRequester = remember { FocusRequester() }
+    val destFocusRequester = remember { FocusRequester() }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
-        ) {
-            // Header with Back button
+    LaunchedEffect(activeTargetIsDest) {
+        // requestFocus() throws if the field isn't attached yet; focus is a nicety, not worth a crash.
+        runCatching { if (activeTargetIsDest) destFocusRequester.requestFocus() else pickupFocusRequester.requestFocus() }
+    }
+
+    BackHandler(onBack = onBack)
+
+    val choose: (LocationPoint) -> Unit = { loc ->
+        if (activeTargetIsDest) onDestinationSelected(loc) else onPickupSelected(loc)
+    }
+    val chooseResult: (SearchResultItem) -> Unit = { item ->
+        if (onSearchResultSelected != null) onSearchResultSelected(item, activeTargetIsDest) else choose(item.location)
+    }
+    val switchTarget: (Boolean) -> Unit = { toDest ->
+        if (activeTargetIsDest != toDest) {
+            activeTargetIsDest = toDest
+            onSearchTargetChanged(toDest)
+        }
+    }
+
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                    .padding(start = 4.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (activeTargetIsDest) "Choose Destination" else "Choose Pickup Location",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    text = if (activeTargetIsDest) "Drop" else "Pickup",
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
 
-            // Top Search Panel (Pickup, Destination, Route Line, Swap)
+            // Route card: pickup and drop fields
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Vertical route connector
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(RoseAccent))
-                        Box(modifier = Modifier.width(2.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(PeachAccent))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PickupDot()
+                        DottedConnector(height = 30.dp, modifier = Modifier.padding(vertical = 3.dp))
+                        DropDot()
                     }
-
-                    // Text fields
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        // Pickup field
-                        OutlinedTextField(
-                            value = if (!activeTargetIsDest && searchQuery.isNotEmpty()) searchQuery else currentPickup.name,
+                        RouteField(
+                            value = if (activeTargetIsDest) currentPickup.name else searchQuery,
+                            placeholder = "Search pickup location",
+                            isActive = !activeTargetIsDest,
+                            focusRequester = pickupFocusRequester,
+                            onFocused = { switchTarget(false) },
                             onValueChange = {
-                                if (!activeTargetIsDest) onQueryChanged(it)
+                                switchTarget(false)
+                                onQueryChanged(it)
                             },
-                            label = { Text("Pickup", fontSize = 11.sp, color = RoseAccent) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    activeTargetIsDest = false
-                                    onQueryChanged("")
-                                },
-                            singleLine = true,
-                            trailingIcon = {
-                                if (!activeTargetIsDest && searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onQueryChanged("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
-                                    }
-                                }
-                            },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RoseAccent,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                            onClear = { onQueryChanged("") },
+                            onSearchAction = { searchResults.firstOrNull()?.let(chooseResult) }
                         )
-
                         Spacer(modifier = Modifier.height(6.dp))
-
-                        // Destination field
-                        OutlinedTextField(
-                            value = if (activeTargetIsDest && searchQuery.isNotEmpty()) searchQuery else currentDestination.name,
+                        RouteField(
+                            value = if (activeTargetIsDest) searchQuery else if (isDestinationChosen) currentDestination.name else "",
+                            placeholder = "Where are you going?",
+                            isActive = activeTargetIsDest,
+                            focusRequester = destFocusRequester,
+                            onFocused = { switchTarget(true) },
                             onValueChange = {
-                                if (activeTargetIsDest) onQueryChanged(it)
+                                switchTarget(true)
+                                onQueryChanged(it)
                             },
-                            label = { Text("Destination", fontSize = 11.sp, color = PeachAccent) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    activeTargetIsDest = true
-                                    onQueryChanged("")
-                                },
-                            singleLine = true,
-                            trailingIcon = {
-                                if (activeTargetIsDest && searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onQueryChanged("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
-                                    }
-                                }
-                            },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PeachAccent,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
+                            onClear = { onQueryChanged("") },
+                            onSearchAction = { searchResults.firstOrNull()?.let(chooseResult) }
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    // Swap Button
-                    IconButton(
-                        onClick = onSwapLocations,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Icon(Icons.Default.SwapVert, contentDescription = "Swap Locations", tint = MaroonPrimary)
+                    IconButton(onClick = onSwapLocations, enabled = isDestinationChosen) {
+                        Icon(
+                            Icons.Default.SwapVert,
+                            contentDescription = "Swap pickup and drop",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            // Thin progress line while online results load (keeps layout steady when idle).
+            Box(modifier = Modifier.fillMaxWidth().height(2.dp).padding(horizontal = 24.dp)) {
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                }
+            }
 
-            // Quick Action Buttons (Current Location & Map Pin Drop)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Quick chips
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(vertical = 6.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onUseCurrentLocationClicked() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.MyLocation, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Current GPS",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                item(key = "map") {
+                    QuickChip("Select on map", Icons.Default.Map) { onSelectOnMapClicked(activeTargetIsDest) }
+                }
+                if (!activeTargetIsDest) {
+                    item(key = "gps") {
+                        QuickChip("Current location", Icons.Default.MyLocation, onClick = onUseCurrentLocationClicked)
                     }
                 }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectOnMapClicked() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Map, contentDescription = null, tint = RoseAccent, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Choose on Map",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                if (savedHome != null) {
+                    item(key = "home") { QuickChip("Home", Icons.Default.Home) { choose(savedHome) } }
+                }
+                if (savedWork != null) {
+                    item(key = "work") { QuickChip("Work", Icons.Default.Work) { choose(savedWork) } }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
-            // Suggestions, Saved Places, and Recent History
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                // If query is empty, show Saved Home/Work and Recents
+            // Pad the end of the list by the keyboard height so the last rows can scroll above it.
+            // (imePadding() would also subtract the bottom bar the parent already pads for.)
+            val keyboardHeight = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 24.dp + keyboardHeight)
+            ) {
                 if (searchQuery.isBlank()) {
-                    if (savedHome != null || savedWork != null) {
-                        item {
-                            Text(
-                                text = "SAVED PLACES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = RoseAccent,
-                                    letterSpacing = 1.sp
-                                ),
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
+                    // Hide the place already used by the other field (the default drop doesn't count until chosen).
+                    val otherName = if (activeTargetIsDest) currentPickup.name else currentDestination.name.takeIf { isDestinationChosen }
+                    val recents = recentLocations.filterNot { it.name == otherName }
+                    if (recents.isNotEmpty()) {
+                        item(key = "header_recent") {
+                            SectionHeader("Recent", actionLabel = "Clear", onAction = onClearRecentHistory)
                         }
-
-                        if (savedHome != null) {
-                            item {
-                                LocationRowItem(
-                                    title = "Home",
-                                    subtitle = savedHome.address,
-                                    icon = Icons.Default.Home,
-                                    onClick = {
-                                        if (activeTargetIsDest) onDestinationSelected(savedHome)
-                                        else onPickupSelected(savedHome)
-                                    }
-                                )
-                            }
-                        }
-
-                        if (savedWork != null) {
-                            item {
-                                LocationRowItem(
-                                    title = "Work",
-                                    subtitle = savedWork.address,
-                                    icon = Icons.Default.Work,
-                                    onClick = {
-                                        if (activeTargetIsDest) onDestinationSelected(savedWork)
-                                        else onPickupSelected(savedWork)
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (recentLocations.isNotEmpty()) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 14.dp, bottom = 4.dp),
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "RECENT SEARCHES",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        letterSpacing = 1.sp
-                                    )
-                                )
-
-                                TextButton(onClick = onClearRecentHistory) {
-                                    Text("Clear History", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-
-                        items(recentLocations) { recent ->
-                            LocationRowItem(
+                        items(recents, key = { "recent_${it.name}" }) { recent ->
+                            PlaceRow(
                                 title = recent.name,
                                 subtitle = recent.address,
                                 icon = Icons.Default.History,
-                                onClick = {
-                                    if (activeTargetIsDest) onDestinationSelected(recent)
-                                    else onPickupSelected(recent)
-                                }
+                                distance = formatDistance(currentPickup.distanceToMeters(recent)),
+                                onClick = { choose(recent) }
                             )
                         }
                     }
-
-                    item {
-                        Text(
-                            text = "POPULAR TRANSIT HUBS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldPrimary,
-                                letterSpacing = 1.sp
-                            ),
-                            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)
-                        )
-                    }
-
-                    items(searchResults) { hub ->
-                        LocationRowItem(
-                            title = hub.location.name,
-                            subtitle = hub.location.address,
-                            badge = hub.categoryLabel,
-                            icon = Icons.Default.LocationOn,
-                            onClick = {
-                                if (activeTargetIsDest) onDestinationSelected(hub.location)
-                                else onPickupSelected(hub.location)
-                            }
-                        )
-                    }
+                    item(key = "header_popular") { SectionHeader("Popular places") }
                 } else {
-                    // Filtered Search Results
-                    item {
-                        Text(
-                            text = "MATCHING RESULTS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = RoseAccent,
-                                letterSpacing = 1.sp
-                            ),
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
+                    if (isOffline) {
+                        item(key = "offline") {
+                            Text(
+                                text = "Can't reach search right now. Check your connection, or set the spot on the map.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)
+                            )
+                        }
                     }
+                    if (searchResults.isEmpty() && !isLoading) {
+                        item(key = "empty") {
+                            NotFound(query = searchQuery, onSelectOnMap = { onSelectOnMapClicked(activeTargetIsDest) })
+                        }
+                    }
+                }
 
-                    items(searchResults) { result ->
-                        LocationRowItem(
-                            title = result.location.name,
-                            subtitle = result.location.address,
-                            badge = if (!result.isVerifiedPlace) "Unverified Coordinates" else null,
-                            icon = Icons.Default.LocationOn,
-                            onClick = {
-                                if (activeTargetIsDest) onDestinationSelected(result.location)
-                                else onPickupSelected(result.location)
-                            }
+                // LazyColumn crashes on duplicate keys, and a source can return the same place twice.
+                items(
+                    searchResults.distinctBy(::resultKey),
+                    key = ::resultKey
+                ) { result ->
+                    PlaceRow(
+                        title = result.location.name,
+                        subtitle = result.location.address,
+                        icon = categoryIcon(result.categoryLabel),
+                        distance = (result.distanceMeters ?: currentPickup.distanceToMeters(result.location))
+                            .takeUnless { it.isNaN() }?.let(::formatDistance).orEmpty(),
+                        highlight = searchQuery,
+                        onClick = { chooseResult(result) }
+                    )
+                }
+
+                // Rapido-style escape hatch under the results.
+                if (searchQuery.isNotBlank() && searchResults.isNotEmpty()) {
+                    item(key = "map_footer") {
+                        PlaceRow(
+                            title = "Can't find it? Set location on map",
+                            subtitle = "Drag the map to the exact spot",
+                            icon = Icons.Default.Map,
+                            distance = "",
+                            onClick = { onSelectOnMapClicked(activeTargetIsDest) }
                         )
                     }
                 }
@@ -400,59 +333,152 @@ fun LocationSelectionScreen(
 }
 
 @Composable
-fun LocationRowItem(
+private fun RouteField(
+    value: String,
+    placeholder: String,
+    isActive: Boolean,
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearchAction: () -> Unit = {}
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(if (isActive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
+            .then(
+                if (isActive) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
+            )
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isActive) FontWeight.Normal else FontWeight.Medium
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchAction() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { if (it.isFocused) onFocused() }
+            )
+        }
+        if (isActive && value.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Clear",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun QuickChip(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun PlaceRow(
     title: String,
     subtitle: String,
-    badge: String? = null,
     icon: ImageVector,
-    onClick: () -> Unit
+    distance: String,
+    onClick: () -> Unit,
+    highlight: String = ""
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 12.dp, horizontal = 4.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaroonPrimary,
-                modifier = Modifier.size(20.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = distance,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
+        Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (badge != null) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
+            Text(
+                text = highlightMatches(title, highlight, MaterialTheme.colorScheme.primary),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -462,5 +488,75 @@ fun LocationRowItem(
             )
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp)
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        modifier = Modifier.padding(start = 78.dp)
+    )
 }
+
+private fun categoryIcon(categoryLabel: String): ImageVector = when {
+    categoryLabel.equals("Bus Stop", ignoreCase = true) -> Icons.Default.DirectionsBus
+    categoryLabel.equals("Hospital", ignoreCase = true) -> Icons.Default.LocalHospital
+    categoryLabel.equals("Food", ignoreCase = true) -> Icons.Default.Restaurant
+    categoryLabel.equals("Park", ignoreCase = true) -> Icons.Default.Park
+    categoryLabel.equals("Area", ignoreCase = true) -> Icons.Default.LocationCity
+    categoryLabel.equals("Street", ignoreCase = true) -> Icons.Default.AddRoad
+    categoryLabel.contains("Metro", ignoreCase = true) -> Icons.Default.Train
+    categoryLabel.contains("Railway", ignoreCase = true) -> Icons.Default.Train
+    categoryLabel.contains("Airport", ignoreCase = true) -> Icons.Default.Flight
+    categoryLabel.contains("Bus", ignoreCase = true) || categoryLabel.contains("Transit", ignoreCase = true) -> Icons.Default.DirectionsBus
+    categoryLabel.contains("Tech", ignoreCase = true) || categoryLabel.contains("Commercial", ignoreCase = true) -> Icons.Default.Business
+    categoryLabel.contains("Shopping", ignoreCase = true) || categoryLabel.contains("Mall", ignoreCase = true) -> Icons.Default.ShoppingBag
+    else -> Icons.Default.LocationOn
+}
+
+/** Bold, accent-coloured spans wherever a word of [query] appears in [text] (case-insensitive). */
+private fun highlightMatches(text: String, query: String, color: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    query.split(" ").filter { it.length >= 2 }.forEach { word ->
+        var start = text.indexOf(word, ignoreCase = true)
+        while (start >= 0) {
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = color), start, start + word.length)
+            start = text.indexOf(word, start + word.length, ignoreCase = true)
+        }
+    }
+}
+
+@Composable
+private fun NotFound(query: String, onSelectOnMap: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Default.SearchOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(40.dp)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "No places found for \"$query\"",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Check the spelling, try a nearby landmark, or drop a pin on the map.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        OutlinedButton(onClick = onSelectOnMap, shape = RoundedCornerShape(50)) {
+            Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Set location on map")
+        }
+    }
+}
+
+private fun resultKey(item: SearchResultItem): String =
+    item.placeId?.let { "gplace_$it" }
+        ?: "place_${item.location.name}_${item.location.latitude}_${item.location.longitude}"

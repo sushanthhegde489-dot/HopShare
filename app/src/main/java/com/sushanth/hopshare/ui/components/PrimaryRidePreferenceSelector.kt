@@ -1,8 +1,11 @@
 package com.sushanth.hopshare.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
@@ -44,9 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.sushanth.hopshare.data.local.RidePreferenceMode
 import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.ui.theme.AmberSurge
-import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.MaroonPrimary
-import com.sushanth.hopshare.ui.theme.RoseAccent
+
+private val PASSENGER_COUNTS = intArrayOf(1, 2, 3, 4, 5, 6)
 
 @Composable
 fun PrimaryRidePreferenceSelector(
@@ -78,8 +79,8 @@ fun PrimaryRidePreferenceSelector(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(if (isPassengerMode) MaroonPrimary else Color.Transparent)
-                        .clickable { onModeChanged(RidePreferenceMode.PASSENGER_COUNT) }
+                        .background(if (isPassengerMode) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .selectable(selected = isPassengerMode, role = Role.Tab) { onModeChanged(RidePreferenceMode.PASSENGER_COUNT) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -87,7 +88,7 @@ fun PrimaryRidePreferenceSelector(
                         Icon(
                             imageVector = Icons.Default.Person,
                             contentDescription = null,
-                            tint = if (isPassengerMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isPassengerMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -95,7 +96,7 @@ fun PrimaryRidePreferenceSelector(
                             text = "Group Size ($passengerCount)",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = if (isPassengerMode) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isPassengerMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isPassengerMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         )
@@ -108,8 +109,8 @@ fun PrimaryRidePreferenceSelector(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(if (isCategoryMode) MaroonPrimary else Color.Transparent)
-                        .clickable { onModeChanged(RidePreferenceMode.RIDE_TYPE) }
+                        .background(if (isCategoryMode) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .selectable(selected = isCategoryMode, role = Role.Tab) { onModeChanged(RidePreferenceMode.RIDE_TYPE) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -117,7 +118,7 @@ fun PrimaryRidePreferenceSelector(
                         Icon(
                             imageVector = Icons.Default.DirectionsCar,
                             contentDescription = null,
-                            tint = if (isCategoryMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isCategoryMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -125,7 +126,7 @@ fun PrimaryRidePreferenceSelector(
                             text = "Ride Type (${selectedCategory?.displayName?.take(8) ?: "Any"})",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = if (isCategoryMode) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCategoryMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isCategoryMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         )
@@ -144,14 +145,15 @@ fun PrimaryRidePreferenceSelector(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(1, 2, 3, 4, 5, 6).forEach { count ->
+                    for (count in PASSENGER_COUNTS) {
                         val isSelected = passengerCount == count
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.surfaceContainer,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onPassengerCountChanged(count) }
+                                .selectable(selected = isSelected, role = Role.RadioButton) { onPassengerCountChanged(count) }
+                                .semantics { contentDescription = if (count == 6) "6 or more passengers" else if (count == 1) "1 passenger" else "$count passengers" }
                         ) {
                             Box(
                                 modifier = Modifier.padding(vertical = 10.dp),
@@ -161,7 +163,7 @@ fun PrimaryRidePreferenceSelector(
                                     text = if (count == 6) "6+" else "$count",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
@@ -188,25 +190,25 @@ fun PrimaryRidePreferenceSelector(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { onModeChanged(RidePreferenceMode.RIDE_TYPE) }
+                        modifier = Modifier.clickable(role = Role.Button) { onModeChanged(RidePreferenceMode.RIDE_TYPE) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Ride: ${selectedCategory?.displayName ?: "All Categories"}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaroonPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
                                 contentDescription = null,
-                                tint = MaroonPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -258,7 +260,7 @@ fun PrimaryRidePreferenceSelector(
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = AmberSurge.copy(alpha = 0.15f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberSurge.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, AmberSurge.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -298,25 +300,25 @@ fun PrimaryRidePreferenceSelector(
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { onModeChanged(RidePreferenceMode.PASSENGER_COUNT) }
+                        modifier = Modifier.clickable(role = Role.Button) { onModeChanged(RidePreferenceMode.PASSENGER_COUNT) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Group: $passengerCount pass.",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaroonPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
                                 contentDescription = null,
-                                tint = MaroonPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -336,8 +338,8 @@ fun VehicleChip(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) MaroonPrimary else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.clickable { onClick() }
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -346,7 +348,7 @@ fun VehicleChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -354,7 +356,7 @@ fun VehicleChip(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     fontSize = 11.sp
                 )
             )

@@ -4,7 +4,6 @@ import com.sushanth.hopshare.data.local.InMemoryPriceHistoryRepository
 import com.sushanth.hopshare.data.location.NoOpLocationService
 import com.sushanth.hopshare.data.provider.ProviderManager
 import com.sushanth.hopshare.domain.model.LocationPoint
-import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.domain.usecase.CompareRidesUseCase
 import com.sushanth.hopshare.ui.components.BottomSheetState
 import com.sushanth.hopshare.ui.viewmodel.RideSearchViewModel
@@ -20,7 +19,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -34,8 +32,6 @@ class RideSearchViewModelTest {
     private lateinit var compareRidesUseCase: CompareRidesUseCase
     private lateinit var viewModel: RideSearchViewModel
 
-    private val hubIndiranagar = LocationPoint(12.9784, 77.6408, "Indiranagar 100ft Rd")
-    private val hubKoramangala = LocationPoint(12.9352, 77.6245, "Koramangala Sony World")
     private val hubWhitefield = LocationPoint(12.9830, 77.7500, "Whitefield ITPL Gate")
 
     @Before
@@ -111,6 +107,18 @@ class RideSearchViewModelTest {
     }
 
     @Test
+    fun `test raising passengers above vehicle capacity clears the vehicle choice`() {
+        viewModel.setPassengers(1)
+        viewModel.setSelectedVehicleCategory(com.sushanth.hopshare.domain.model.VehicleCategory.AUTO)
+
+        viewModel.setPassengers(3)
+        assertEquals(com.sushanth.hopshare.domain.model.VehicleCategory.AUTO, viewModel.selectedVehicleCategory.value)
+
+        viewModel.setPassengers(4)
+        assertEquals(null, viewModel.selectedVehicleCategory.value)
+    }
+
+    @Test
     fun `test walking radius change updates candidate pickup list count`() {
         // Zero radius should produce only the doorstep pickup
         viewModel.setWalkingRadius(0.0)
@@ -133,6 +141,29 @@ class RideSearchViewModelTest {
         val successState = viewModel.uiState.value as SearchUiState.Success
         assertNotNull(successState.result.recommendedRide)
         assertTrue(successState.filteredRides.isNotEmpty())
+    }
+
+    @Test
+    fun `test group size mode lists every vehicle type even with a saved vehicle choice`() = runTest {
+        viewModel.setPrimaryPreferenceMode(com.sushanth.hopshare.data.local.RidePreferenceMode.PASSENGER_COUNT)
+        viewModel.setSelectedVehicleCategory(com.sushanth.hopshare.domain.model.VehicleCategory.CAB_ECONOMY)
+        viewModel.compareRides()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as SearchUiState.Success
+        assertEquals(null, state.selectedCategory)
+        assertTrue(state.filteredRides.map { it.vehicleCategory }.distinct().size > 1)
+        assertTrue(state.filteredRides.any { it.id == state.result.recommendedRide?.id })
+    }
+
+    @Test
+    fun `test shrinking walk radius drops a pickup filter that is now out of range`() = runTest {
+        viewModel.setWalkingRadius(800.0)
+        val farPickup = viewModel.candidatePickups.value.last { !it.isOriginalPickup }
+        viewModel.selectCandidate(farPickup.id)
+
+        viewModel.setWalkingRadius(0.0)
+        assertEquals(null, viewModel.selectedCandidateId.value)
     }
 
     @Test
@@ -163,5 +194,84 @@ class RideSearchViewModelTest {
         assertEquals(gpsLocation, vmWithLocation.origin.value)
         assertFalse(vmWithLocation.isManualPickup.value)
         assertTrue(vmWithLocation.isGpsActive.value)
+    }
+
+    @Test
+    fun `picking a pickup before any drop moves the search on to the drop`() = runTest {
+        assertFalse(viewModel.isDestinationChosen.value)
+        viewModel.openLocationSearch(isForDestination = false)
+
+        viewModel.selectLocationFromSearch(hubWhitefield, isDestination = false)
+        advanceUntilIdle()
+
+        assertEquals(hubWhitefield, viewModel.origin.value)
+        assertTrue(viewModel.isLocationSearchOpen.value)
+        assertTrue(viewModel.isSearchingDestination.value)
+        assertEquals(SearchUiState.Idle, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `a pickup in another city shows an error instead of absurd fares`() = runTest {
+        // The emulator's default GPS fix (Mountain View) with a Bengaluru drop.
+        viewModel.setOrigin(LocationPoint(37.4220, -122.0841, "Vista del Lago Road"))
+        viewModel.setDestination(hubWhitefield)
+
+        viewModel.compareRides()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state is SearchUiState.Error)
+        assertTrue((state as SearchUiState.Error).message.contains("too far apart"))
+    }
+
+    @Test
+    fun `picking a drop closes the search and compares rides`() = runTest {
+        viewModel.openLocationSearch(isForDestination = true)
+
+        viewModel.selectLocationFromSearch(hubWhitefield, isDestination = true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.isDestinationChosen.value)
+        assertFalse(viewModel.isLocationSearchOpen.value)
+        assertEquals(BottomSheetState.RESULTS, viewModel.sheetState.value)
+        assertTrue(viewModel.uiState.value is SearchUiState.Success)
+    }
+
+    @Test
+    fun `dropped pin is labelled by the nearest known place`() {
+        viewModel.openPinSelectionMode(isForDestination = true)
+
+        // ~200 m from MG Road Metro Station
+        viewModel.updatePinSelectedLocation(LocationPoint(12.9734, 77.5946, "Pinned location", "raw"))
+        assertEquals("Near MG Road Metro Station", viewModel.pinSelectedLocation.value?.name)
+
+        // Far outside Bengaluru: no place nearby
+        viewModel.updatePinSelectedLocation(LocationPoint(15.0, 75.0, "Pinned location", "raw"))
+        assertEquals("Pinned location", viewModel.pinSelectedLocation.value?.name)
+    }
+
+    @Test
+    fun `cancelling the map picker returns to place search for the same field`() {
+        viewModel.openLocationSearch(isForDestination = true)
+        viewModel.openPinSelectionMode(isForDestination = true)
+        assertFalse(viewModel.isLocationSearchOpen.value)
+
+        viewModel.cancelPinSelection()
+
+        assertFalse(viewModel.isPinSelectionMode.value)
+        assertTrue(viewModel.isLocationSearchOpen.value)
+        assertTrue(viewModel.isSearchingDestination.value)
+    }
+
+    @Test
+    fun `confirming a pickup pin with no drop yet opens the drop search`() {
+        viewModel.openPinSelectionMode(isForDestination = false)
+        viewModel.updatePinSelectedLocation(hubWhitefield)
+
+        viewModel.confirmPinSelection()
+
+        assertFalse(viewModel.isPinSelectionMode.value)
+        assertTrue(viewModel.isLocationSearchOpen.value)
+        assertTrue(viewModel.isSearchingDestination.value)
     }
 }

@@ -9,7 +9,11 @@ import com.sushanth.hopshare.domain.model.VehicleCategory
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-class UberAdapter : RideProviderAdapter {
+/**
+ * @param affiliateClientId optional Uber developer/affiliate client id. When set it is added to the
+ * ride-request link as `client_id`, which is how Uber attributes referred riders.
+ */
+class UberAdapter(private val affiliateClientId: String = "") : RideProviderAdapter {
     override val providerType: ProviderType = ProviderType.UBER
 
     private val supportedCategories = listOf(
@@ -58,8 +62,12 @@ class UberAdapter : RideProviderAdapter {
         val destName = URLEncoder.encode(destination.name, StandardCharsets.UTF_8.toString())
         return "https://m.uber.com/ul/?action=setPickup" +
                 "&pickup[latitude]=${origin.latitude}&pickup[longitude]=${origin.longitude}&pickup[nickname]=$originName" +
-                "&dropoff[latitude]=${destination.latitude}&dropoff[longitude]=${destination.longitude}&dropoff[nickname]=$destName"
+                "&dropoff[latitude]=${destination.latitude}&dropoff[longitude]=${destination.longitude}&dropoff[nickname]=$destName" +
+                affiliateParam()
     }
+
+    private fun affiliateParam(): String =
+        if (affiliateClientId.isBlank()) "" else "&client_id=" + URLEncoder.encode(affiliateClientId.trim(), StandardCharsets.UTF_8.toString())
 
     override fun createWebFallbackUrl(
         origin: LocationPoint,

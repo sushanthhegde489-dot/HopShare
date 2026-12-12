@@ -1,5 +1,7 @@
 package com.sushanth.hopshare.domain.model
 
+import kotlin.math.roundToLong
+
 /**
  * Origin of the fare estimate to guarantee strict transparency to the user.
  */
@@ -32,12 +34,16 @@ data class RideOption(
     val totalFare: Double
         get() = fare.totalFare
 
+    /** Savings that round to at least ₹1; smaller ones would read as "Save ₹0". */
+    val hasMeaningfulSavings: Boolean
+        get() = savingsAgainstOriginalPickup.roundToLong() >= 1L
+
     val isWalkingRecommended: Boolean
-        get() = savingsAgainstOriginalPickup > 0.0 && !pickupPoint.isOriginalPickup
+        get() = hasMeaningfulSavings && !pickupPoint.isOriginalPickup
 
     val formattedSavings: String
-        get() = if (savingsAgainstOriginalPickup > 0.0) {
-            "Save ₹${Math.round(savingsAgainstOriginalPickup)}"
+        get() = if (hasMeaningfulSavings) {
+            "Save ₹${savingsAgainstOriginalPickup.roundToLong()}"
         } else {
             ""
         }

@@ -3,6 +3,8 @@ package com.sushanth.hopshare.ui.map
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -10,18 +12,19 @@ import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.sushanth.hopshare.ui.theme.CyanAccent
+import com.google.maps.android.compose.rememberMarkerState
+import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.ui.theme.EmeraldLight
-import com.sushanth.hopshare.ui.theme.EmeraldPrimary
+import java.util.Locale
+
+import com.google.maps.android.compose.MapType
 
 /**
  * Production Google Maps Compose implementation activated when a verified Maps API key is configured.
@@ -30,25 +33,52 @@ import com.sushanth.hopshare.ui.theme.EmeraldPrimary
 fun GoogleMapsCanvas(
     state: MapOverlayState,
     onCandidateSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onManualLocationPicked: ((LocationPoint) -> Unit)? = null
 ) {
-    val originLatLng = LatLng(state.origin.latitude, state.origin.longitude)
-    val destLatLng = LatLng(state.destination.latitude, state.destination.longitude)
+    val originLatLng = remember(state.origin.latitude, state.origin.longitude) {
+        LatLng(state.origin.latitude, state.origin.longitude)
+    }
+    val destLatLng = remember(state.destination.latitude, state.destination.longitude) {
+        LatLng(state.destination.latitude, state.destination.longitude)
+    }
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(originLatLng, 13.5f)
     }
 
+    val uiSettings = remember {
+        MapUiSettings(
+            zoomControlsEnabled = false,
+            myLocationButtonEnabled = false,
+            mapToolbarEnabled = false
+        )
+    }
+
+    val originMarkerState = rememberMarkerState(position = originLatLng)
+    LaunchedEffect(originLatLng) {
+        originMarkerState.position = originLatLng
+    }
+
+    val destMarkerState = rememberMarkerState(position = destLatLng)
+    LaunchedEffect(destLatLng) {
+        destMarkerState.position = destLatLng
+    }
+
     // Auto-fit camera bounds to include origin and destination
-    LaunchedEffect(state.origin, state.destination) {
+    LaunchedEffect(originLatLng, destLatLng) {
         try {
-            val bounds = LatLngBounds.builder()
-                .include(originLatLng)
-                .include(destLatLng)
-                .build()
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 150))
-        } catch (e: Exception) {
-            // Bounds calculation fallback
+            if (originLatLng == destLatLng) {
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(originLatLng, 15f))
+            } else {
+                val bounds = LatLngBounds.builder()
+                    .include(originLatLng)
+                    .include(destLatLng)
+                    .build()
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 150))
+            }
+        } catch (_: Exception) {
+            // Bounds calculation fallback before map layout completes
         }
     }
 
@@ -56,28 +86,34 @@ fun GoogleMapsCanvas(
         modifier = modifier.fillMaxSize(),
         cameraPositionState = cameraPositionState,
         properties = MapProperties(
-            isMyLocationEnabled = state.hasLocationPermission,
-            mapStyleOptions = MapStyleOptions(DARK_MAP_JSON_STYLE)
+            mapType = MapType.NORMAL,
+            isMyLocationEnabled = state.hasLocationPermission
         ),
-        uiSettings = MapUiSettings(
-            zoomControlsEnabled = false,
-            myLocationButtonEnabled = false,
-            mapToolbarEnabled = false
-        )
+        uiSettings = uiSettings,
+        onMapClick = { latLng ->
+            onManualLocationPicked?.invoke(
+                LocationPoint(
+                    latitude = latLng.latitude,
+                    longitude = latLng.longitude,
+                    name = "Selected Pin",
+                    address = String.format(Locale.US, "%.4f, %.4f", latLng.latitude, latLng.longitude)
+                )
+            )
+        }
     ) {
         // 1. Origin Marker
         Marker(
-            state = MarkerState(position = originLatLng),
+            state = originMarkerState,
             title = "Pickup: ${state.origin.name}",
             snippet = if (state.isManualPickup) "Manually Selected" else "Current Pickup",
-            icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+            icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN)
         )
 
         // 2. Destination Marker
         Marker(
-            state = MarkerState(position = destLatLng),
+            state = destMarkerState,
             title = "Destination: ${state.destination.name}",
-            icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_CYAN)
+            icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
         )
 
         // 3. Walking Radius Circle around Pickup
@@ -94,47 +130,43 @@ fun GoogleMapsCanvas(
         // 4. Candidate Pickup Markers
         for (candidate in state.candidates) {
             if (!candidate.isOriginalPickup) {
-                val candLatLng = LatLng(candidate.location.latitude, candidate.location.longitude)
-                val isSelected = candidate.id == state.selectedCandidateId
-
-                Marker(
-                    state = MarkerState(position = candLatLng),
-                    title = candidate.landmarkName,
-                    snippet = candidate.formattedWalkingDistance,
-                    icon = BitmapDescriptorFactory.defaultMarker(
-                        if (isSelected) BitmapDescriptorFactory.HUE_GREEN else BitmapDescriptorFactory.HUE_YELLOW
-                    ),
-                    onClick = {
-                        onCandidateSelected(candidate.id)
-                        false
+                key(candidate.id) {
+                    val candLatLng = remember(candidate.location.latitude, candidate.location.longitude) {
+                        LatLng(candidate.location.latitude, candidate.location.longitude)
                     }
-                )
+                    val candMarkerState = rememberMarkerState(position = candLatLng)
+                    LaunchedEffect(candLatLng) {
+                        candMarkerState.position = candLatLng
+                    }
+                    val isSelected = candidate.id == state.selectedCandidateId
 
-                // Dotted walking line from pickup to candidate
-                Polyline(
-                    points = listOf(originLatLng, candLatLng),
-                    color = EmeraldLight.copy(alpha = 0.6f),
-                    width = 6f
-                )
+                    Marker(
+                        state = candMarkerState,
+                        title = candidate.landmarkName,
+                        snippet = candidate.formattedWalkingDistance,
+                        icon = BitmapDescriptorFactory.defaultMarker(
+                            if (isSelected) BitmapDescriptorFactory.HUE_GREEN else BitmapDescriptorFactory.HUE_ORANGE
+                        ),
+                        onClick = {
+                            onCandidateSelected(candidate.id)
+                            false
+                        }
+                    )
+
+                    Polyline(
+                        points = listOf(originLatLng, candLatLng),
+                        color = EmeraldLight.copy(alpha = 0.6f),
+                        width = 6f
+                    )
+                }
             }
         }
 
-        // 5. Direct Route Polyline
+        // 5. Direct Route Polyline (Vibrant Rapido Yellow)
         Polyline(
             points = listOf(originLatLng, destLatLng),
-            color = CyanAccent,
-            width = 10f
+            color = Color(0xFFFFB800),
+            width = 12f
         )
     }
 }
-
-private const val DARK_MAP_JSON_STYLE = """
-[
-  { "elementType": "geometry", "stylers": [ { "color": "#111827" } ] },
-  { "elementType": "labels.text.fill", "stylers": [ { "color": "#9ca3af" } ] },
-  { "elementType": "labels.text.stroke", "stylers": [ { "color": "#111827" } ] },
-  { "featureType": "road", "elementType": "geometry", "stylers": [ { "color": "#1f2937" } ] },
-  { "featureType": "road", "elementType": "geometry.stroke", "stylers": [ { "color": "#374151" } ] },
-  { "featureType": "water", "elementType": "geometry", "stylers": [ { "color": "#030712" } ] }
-]
-"""

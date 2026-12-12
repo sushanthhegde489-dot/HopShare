@@ -1,9 +1,7 @@
 package com.sushanth.hopshare.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.ElectricCar
 import androidx.compose.material.icons.filled.LocalTaxi
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Person
@@ -33,16 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sushanth.hopshare.domain.model.RideOption
-import com.sushanth.hopshare.ui.theme.EmeraldLight
 import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.Slate200
-import com.sushanth.hopshare.ui.theme.Slate400
-import com.sushanth.hopshare.ui.theme.Slate800
-import com.sushanth.hopshare.ui.theme.Slate900
 import com.sushanth.hopshare.ui.theme.White
 
 @Composable
@@ -53,14 +45,14 @@ fun HeroRecommendationCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Slate900
+            containerColor = MaterialTheme.colorScheme.surface
         ),
         border = BorderStroke(2.dp, EmeraldPrimary)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp)
+            modifier = Modifier.padding(18.dp)
         ) {
             // Top badge: Best value vs Doorstep
             Row(
@@ -70,7 +62,7 @@ fun HeroRecommendationCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = EmeraldPrimary.copy(alpha = 0.2f),
+                    color = EmeraldPrimary.copy(alpha = 0.15f),
                     border = BorderStroke(1.dp, EmeraldPrimary)
                 ) {
                     Row(
@@ -80,14 +72,14 @@ fun HeroRecommendationCard(
                         Icon(
                             imageVector = Icons.Default.Savings,
                             contentDescription = null,
-                            tint = EmeraldLight,
+                            tint = EmeraldPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (rideOption.isWalkingRecommended) "SMART WALKING RECOMMENDATION" else "CHEAPEST DOORSTEP RIDE",
-                            color = EmeraldLight,
-                            fontSize = 11.sp,
+                            color = EmeraldPrimary,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
@@ -109,18 +101,18 @@ fun HeroRecommendationCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Highlight recommendation text
             if (rideOption.recommendationReason != null) {
                 Text(
                     text = rideOption.recommendationReason,
-                    color = White,
-                    fontSize = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 24.sp
+                    lineHeight = 22.sp
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // Fare and Savings display
@@ -132,14 +124,14 @@ fun HeroRecommendationCard(
                 Column {
                     Text(
                         text = "TOTAL ESTIMATED FARE",
-                        color = Slate400,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = rideOption.fare.formattedTotal,
                         color = EmeraldPrimary,
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -148,20 +140,20 @@ fun HeroRecommendationCard(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = EmeraldPrimary.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, EmeraldLight)
+                        border = BorderStroke(1.dp, EmeraldPrimary)
                     ) {
                         Text(
                             text = rideOption.formattedSavings,
-                            color = EmeraldLight,
-                            fontSize = 16.sp,
+                            color = EmeraldPrimary,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Details pills (Capacity, Walking, ETA)
             Row(
@@ -188,35 +180,35 @@ fun HeroRecommendationCard(
                     Icon(
                         imageVector = Icons.Default.Navigation,
                         contentDescription = null,
-                        tint = Slate400,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Pickup at: ${rideOption.pickupPoint.landmarkName}",
-                        color = Slate200,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Action button
             Button(
                 onClick = { onBookClick(rideOption) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(50.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
-                    contentColor = Slate900
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
                 Text(
-                    text = "Book on ${rideOption.provider.displayName} App",
-                    fontSize = 16.sp,
+                    text = "Book on ${rideOption.provider.displayName}",
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -226,13 +218,14 @@ fun HeroRecommendationCard(
 
 @Composable
 fun InfoPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     text: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Slate800,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
         modifier = modifier
     ) {
         Row(
@@ -242,13 +235,13 @@ fun InfoPill(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Slate400,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = text,
-                color = Slate200,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )

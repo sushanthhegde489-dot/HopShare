@@ -3,7 +3,6 @@ package com.sushanth.hopshare
 import com.sushanth.hopshare.data.location.PickupCandidateGenerator
 import com.sushanth.hopshare.domain.model.LocationPoint
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

@@ -16,13 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
@@ -30,36 +28,23 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.ui.theme.CyanAccent
-import com.sushanth.hopshare.ui.theme.EmeraldLight
 import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.Slate200
-import com.sushanth.hopshare.ui.theme.Slate400
-import com.sushanth.hopshare.ui.theme.Slate700
-import com.sushanth.hopshare.ui.theme.Slate800
-import com.sushanth.hopshare.ui.theme.Slate900
-import com.sushanth.hopshare.ui.theme.Slate950
-import com.sushanth.hopshare.ui.theme.White
+import com.sushanth.hopshare.ui.theme.PeachAccent
+import com.sushanth.hopshare.ui.theme.RoseAccent
 import com.sushanth.hopshare.ui.viewmodel.RideSearchViewModel
 import com.sushanth.hopshare.ui.viewmodel.SearchUiState
 
@@ -80,7 +65,7 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Slate950)
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
@@ -93,26 +78,26 @@ fun SearchScreen(
             Column {
                 Text(
                     text = "HopShare",
-                    color = White,
+                    color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.5).sp
                 )
                 Text(
                     text = "Smart Multi-Provider Ride & Walking Discovery",
-                    color = Slate400,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             }
 
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Slate900,
-                border = BorderStroke(1.dp, Slate700)
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             ) {
                 Text(
                     text = "6 PROVIDERS",
-                    color = EmeraldLight,
+                    color = EmeraldPrimary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -126,8 +111,8 @@ fun SearchScreen(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Slate900),
-            border = BorderStroke(1.dp, Slate700)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 // Origin Row
@@ -138,15 +123,15 @@ fun SearchScreen(
                     Icon(
                         imageVector = Icons.Default.MyLocation,
                         contentDescription = "Pickup Location",
-                        tint = EmeraldLight,
+                        tint = RoseAccent,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "PICKUP LOCATION", color = Slate400, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(text = origin.name, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = "PICKUP LOCATION", color = RoseAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(text = origin.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (origin.address.isNotBlank()) {
-                            Text(text = origin.address, color = Slate400, fontSize = 11.sp)
+                            Text(text = origin.address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         }
                     }
                 }
@@ -165,7 +150,7 @@ fun SearchScreen(
                         Icon(
                             imageVector = Icons.Default.SwapVert,
                             contentDescription = "Swap Locations",
-                            tint = CyanAccent
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -180,15 +165,15 @@ fun SearchScreen(
                     Icon(
                         imageVector = Icons.Default.LocationOn,
                         contentDescription = "Destination",
-                        tint = CyanAccent,
+                        tint = PeachAccent,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "DESTINATION", color = Slate400, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(text = destination.name, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = "DESTINATION", color = PeachAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(text = destination.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (destination.address.isNotBlank()) {
-                            Text(text = destination.address, color = Slate400, fontSize = 11.sp)
+                            Text(text = destination.address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         }
                     }
                 }
@@ -198,7 +183,7 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Quick Hubs Picker
-        Text(text = "POPULAR TRANSIT HUBS", color = Slate400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text = "POPULAR TRANSIT HUBS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(viewModel.defaultHubs) { hub ->
@@ -206,10 +191,10 @@ fun SearchScreen(
                 val isSelectedDest = hub.name == destination.name
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isSelectedOrigin || isSelectedDest) Slate800 else Slate900,
+                    color = if (isSelectedOrigin || isSelectedDest) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
                         1.dp,
-                        if (isSelectedOrigin) EmeraldLight else if (isSelectedDest) CyanAccent else Slate700
+                        if (isSelectedOrigin) RoseAccent else if (isSelectedDest) PeachAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     ),
                     modifier = Modifier.clickable {
                         if (!isSelectedOrigin) {
@@ -219,7 +204,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         text = hub.name.substringBefore("(").trim(),
-                        color = if (isSelectedOrigin || isSelectedDest) White else Slate200,
+                        color = if (isSelectedOrigin || isSelectedDest) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -231,7 +216,7 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Passenger selector
-        Text(text = "PASSENGERS IN YOUR GROUP", color = Slate400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text = "PASSENGERS IN YOUR GROUP", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -242,8 +227,8 @@ fun SearchScreen(
                 val isSelected = passengers == count
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) EmeraldPrimary else Slate900,
-                    border = BorderStroke(1.dp, if (isSelected) EmeraldPrimary else Slate700),
+                    color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
                     modifier = Modifier
                         .weight(1f)
                         .clickable { viewModel.setPassengers(count) }
@@ -254,13 +239,13 @@ fun SearchScreen(
                     ) {
                         Text(
                             text = if (count == 6) "6+" else count.toString(),
-                            color = if (isSelected) Slate950 else White,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (count == 1) "Solo" else if (count <= 3) "Group" else "Family",
-                            color = if (isSelected) Slate950 else Slate400,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp
                         )
                     }
@@ -276,7 +261,7 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "MAX ACCEPTABLE WALKING DISTANCE", color = Slate400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = "MAX ACCEPTABLE WALKING DISTANCE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(text = "${Math.round(walkingRadius)}m", color = CyanAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -295,8 +280,8 @@ fun SearchScreen(
                 val isSelected = walkingRadius == radius
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) CyanAccent else Slate900,
-                    border = BorderStroke(1.dp, if (isSelected) CyanAccent else Slate700),
+                    color = if (isSelected) CyanAccent else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, if (isSelected) CyanAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
                     modifier = Modifier
                         .weight(1f)
                         .clickable { viewModel.setWalkingRadius(radius) }
@@ -307,7 +292,7 @@ fun SearchScreen(
                     ) {
                         Text(
                             text = label,
-                            color = if (isSelected) Slate950 else White,
+                            color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -331,12 +316,12 @@ fun SearchScreen(
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = EmeraldPrimary,
-                contentColor = Slate950
+                contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
             if (uiState is SearchUiState.Loading) {
                 CircularProgressIndicator(
-                    color = Slate950,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp
                 )

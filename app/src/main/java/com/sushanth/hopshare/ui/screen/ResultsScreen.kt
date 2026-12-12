@@ -50,7 +50,6 @@ import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.ui.components.FilterTabPill
 import com.sushanth.hopshare.ui.components.HeroRecommendationCard
 import com.sushanth.hopshare.ui.components.RideOptionCard
-import com.sushanth.hopshare.ui.components.SponsoredPlacementCard
 import com.sushanth.hopshare.ui.theme.CyanAccent
 import com.sushanth.hopshare.ui.theme.EmeraldLight
 import com.sushanth.hopshare.ui.theme.EmeraldPrimary
@@ -319,11 +318,6 @@ fun ResultsScreen(
                                     onBookClick = onBookClick
                                 )
                             }
-                        }
-
-                        // Sponsored placement
-                        item {
-                            SponsoredPlacementCard()
                         }
 
                         item {

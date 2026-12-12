@@ -52,11 +52,20 @@ class BookingOrchestratorTest {
 
     @Before
     fun setUp() {
-        orchestrator = DefaultBookingOrchestrator()
+        orchestrator = DefaultBookingOrchestrator(DefaultBookingOrchestrator.SIMULATED_NAMMA_YATRI_CAPABILITIES)
     }
 
     @Test
-    fun verifyProviderBookingCapabilities_nammaYatriSupportsDirectBooking() {
+    fun productionCapabilities_neverFakeABooking() {
+        val production = DefaultBookingOrchestrator()
+        ProviderType.entries.forEach { provider ->
+            assertFalse("$provider must hand off until a real booking API is integrated",
+                production.getCapability(provider).supportsDirectInAppBooking)
+        }
+    }
+
+    @Test
+    fun verifyProviderBookingCapabilities_simulatedNammaYatriSupportsDirectBooking() {
         val nyCap = orchestrator.getCapability(ProviderType.NAMMA_YATRI)
         assertTrue("Namma Yatri must support direct in-app booking via Beckn protocol", nyCap.supportsDirectInAppBooking)
         assertEquals(BookingMethodType.DIRECT_API_OR_OPEN_NETWORK, nyCap.bookingMethod)

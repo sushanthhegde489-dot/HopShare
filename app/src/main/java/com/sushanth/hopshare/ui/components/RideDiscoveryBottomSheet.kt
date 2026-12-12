@@ -1,7 +1,17 @@
 package com.sushanth.hopshare.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.sushanth.hopshare.ui.theme.walkText
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -29,63 +39,89 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.sushanth.hopshare.data.local.RidePreferenceMode
 import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.domain.model.PickupPoint
 import com.sushanth.hopshare.domain.model.RideOption
 import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.ui.theme.CyanAccent
-import com.sushanth.hopshare.ui.theme.EmeraldLight
-import com.sushanth.hopshare.ui.theme.EmeraldPrimary
 import com.sushanth.hopshare.ui.theme.RoseAlert
-import com.sushanth.hopshare.ui.theme.Slate200
-import com.sushanth.hopshare.ui.theme.Slate400
-import com.sushanth.hopshare.ui.theme.Slate700
-import com.sushanth.hopshare.ui.theme.Slate800
-import com.sushanth.hopshare.ui.theme.Slate900
-import com.sushanth.hopshare.ui.theme.Slate950
-import com.sushanth.hopshare.data.local.RidePreferenceMode
-import com.sushanth.hopshare.ui.theme.White
 import com.sushanth.hopshare.ui.viewmodel.SearchUiState
+import kotlin.math.roundToLong
 
 enum class BottomSheetState {
+    /** Home: "Where are you going?" and recent places. */
     COLLAPSED,
+    /** Ride preferences: group size / vehicle, walking radius, pickup spots. */
     EXPANDED,
+    /** Ride list for the chosen route. */
     RESULTS
 }
 
+private val WALKING_RADIUS_OPTIONS = listOf(
+    0.0 to "Curb",
+    150.0 to "150 m",
+    300.0 to "300 m",
+    500.0 to "500 m",
+    800.0 to "800 m"
+)
+
+private const val HOME_RECENT_LIMIT = 3
+
+private enum class RideSort(val label: String) { CHEAPEST("Cheapest"), FASTEST("Fastest") }
+
 /**
- * Uber/Rapido-inspired draggable bottom sheet featuring collapsed preview,
- * expanded passenger/walking configuration, and integrated map-first results.
+ * Rides to show. With "Any pickup" each app + vehicle appears once, at its cheapest pickup, so the
+ * list reads like Rapido's instead of repeating the same ride for every walking spot.
+ */
+private fun SearchUiState.Success.displayRides(sort: RideSort): List<RideOption> {
+    val comparator = when (sort) {
+        RideSort.CHEAPEST -> compareBy<RideOption>({ it.totalFare }, { it.estimatedWaitMinutes + it.pickupPoint.estimatedWalkingMinutes })
+        RideSort.FASTEST -> compareBy<RideOption>({ it.estimatedWaitMinutes + it.pickupPoint.estimatedWalkingMinutes }, { it.totalFare })
+    }
+    // Pick each app + vehicle's representative with the active sort, so "Fastest" keeps the no-walk pickup.
+    val base = if (selectedPickupId == null) {
+        filteredRides.groupBy { it.provider to it.vehicleCategory }.values.map { group -> group.minWith(comparator) }
+    } else {
+        filteredRides
+    }
+    return base.sortedWith(comparator)
+}
+
+/**
+ * Rapido-style bottom sheet: home search entry, ride preferences, and the ride list with a sticky Book button.
  */
 @Composable
 fun RideDiscoveryBottomSheet(
@@ -108,9 +144,14 @@ fun RideDiscoveryBottomSheet(
     primaryMode: RidePreferenceMode = RidePreferenceMode.PASSENGER_COUNT,
     selectedCategory: VehicleCategory? = null,
     onPrimaryModeChange: (RidePreferenceMode) -> Unit = {},
-    onSelectedCategoryChange: (VehicleCategory?) -> Unit = {}
+    onSelectedCategoryChange: (VehicleCategory?) -> Unit = {},
+    isDestinationChosen: Boolean = true,
+    recentLocations: List<LocationPoint> = emptyList(),
+    onWhereToClick: () -> Unit = {},
+    onRecentSelected: (LocationPoint) -> Unit = {}
 ) {
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
+    val dragThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
 
     Surface(
         modifier = modifier
@@ -118,209 +159,237 @@ fun RideDiscoveryBottomSheet(
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .draggable(
                 orientation = Orientation.Vertical,
+                onDragStarted = { dragAccumulator = 0f },
+                onDragStopped = { dragAccumulator = 0f },
                 state = rememberDraggableState { delta ->
-                    dragAccumulator += delta
-                    if (dragAccumulator < -40f && sheetState == BottomSheetState.COLLAPSED) {
+                    // Only count movement towards a state change; dragging the "wrong" way must not bank distance.
+                    dragAccumulator = when (sheetState) {
+                        BottomSheetState.COLLAPSED -> (dragAccumulator + delta).coerceAtMost(0f)
+                        BottomSheetState.EXPANDED -> (dragAccumulator + delta).coerceAtLeast(0f)
+                        else -> 0f
+                    }
+                    if (dragAccumulator < -dragThresholdPx && sheetState == BottomSheetState.COLLAPSED) {
                         onSheetStateChange(BottomSheetState.EXPANDED)
                         dragAccumulator = 0f
-                    } else if (dragAccumulator > 40f && sheetState == BottomSheetState.EXPANDED) {
+                    } else if (dragAccumulator > dragThresholdPx && sheetState == BottomSheetState.EXPANDED) {
                         onSheetStateChange(BottomSheetState.COLLAPSED)
                         dragAccumulator = 0f
                     }
                 }
             ),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = Slate900,
-        tonalElevation = 16.dp,
-        border = BorderStroke(1.dp, Slate700)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 16.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
         ) {
-            // Drag Handle
+            // The visible pill is 4 dp tall; the tap area around it is a comfortable 64 x 24 dp.
+            val expanded = sheetState == BottomSheetState.EXPANDED
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .width(42.dp)
-                    .height(4.dp)
-                    .background(Slate700, CircleShape)
-                    .clickable {
-                        when (sheetState) {
-                            BottomSheetState.COLLAPSED -> onSheetStateChange(BottomSheetState.EXPANDED)
-                            BottomSheetState.EXPANDED -> onSheetStateChange(BottomSheetState.COLLAPSED)
-                            BottomSheetState.RESULTS -> onSheetStateChange(BottomSheetState.EXPANDED)
-                        }
-                    }
-            )
+                    .size(width = 64.dp, height = 24.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "Collapse" else "Show ride preferences"
+                    ) {
+                        onSheetStateChange(if (expanded) BottomSheetState.COLLAPSED else BottomSheetState.EXPANDED)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             when (sheetState) {
-                BottomSheetState.COLLAPSED -> {
-                    CollapsedSheetContent(
-                        passengers = passengers,
-                        primaryMode = primaryMode,
-                        selectedCategory = selectedCategory,
-                        walkingRadiusMeters = walkingRadiusMeters,
-                        isLoading = uiState is SearchUiState.Loading,
-                        onExpandClicked = { onSheetStateChange(BottomSheetState.EXPANDED) },
-                        onCompareClicked = onCompareClicked
-                    )
-                }
+                BottomSheetState.COLLAPSED -> HomeSheetContent(
+                    origin = origin,
+                    passengers = passengers,
+                    primaryMode = primaryMode,
+                    selectedCategory = selectedCategory,
+                    walkingRadiusMeters = walkingRadiusMeters,
+                    recentLocations = recentLocations,
+                    onWhereToClick = onWhereToClick,
+                    onRecentSelected = onRecentSelected,
+                    onPreferencesClick = { onSheetStateChange(BottomSheetState.EXPANDED) }
+                )
 
-                BottomSheetState.EXPANDED -> {
-                    ExpandedSheetContent(
-                        origin = origin,
-                        destination = destination,
-                        passengers = passengers,
-                        primaryMode = primaryMode,
-                        selectedCategory = selectedCategory,
-                        walkingRadiusMeters = walkingRadiusMeters,
-                        candidatePickups = candidatePickups,
-                        selectedCandidateId = selectedCandidateId,
-                        isLoading = uiState is SearchUiState.Loading,
-                        onCollapseClicked = { onSheetStateChange(BottomSheetState.COLLAPSED) },
-                        onPassengersChange = onPassengersChange,
-                        onPrimaryModeChange = onPrimaryModeChange,
-                        onSelectedCategoryChange = onSelectedCategoryChange,
-                        onWalkingRadiusChange = onWalkingRadiusChange,
-                        onCandidateSelected = onCandidateSelected,
-                        onCompareClicked = onCompareClicked
-                    )
-                }
+                BottomSheetState.EXPANDED -> PreferencesSheetContent(
+                    passengers = passengers,
+                    primaryMode = primaryMode,
+                    selectedCategory = selectedCategory,
+                    walkingRadiusMeters = walkingRadiusMeters,
+                    candidatePickups = candidatePickups,
+                    selectedCandidateId = selectedCandidateId,
+                    isLoading = uiState is SearchUiState.Loading,
+                    isDestinationChosen = isDestinationChosen,
+                    destinationName = destination.name,
+                    onCollapseClicked = { onSheetStateChange(BottomSheetState.COLLAPSED) },
+                    onPassengersChange = onPassengersChange,
+                    onPrimaryModeChange = onPrimaryModeChange,
+                    onSelectedCategoryChange = onSelectedCategoryChange,
+                    onWalkingRadiusChange = onWalkingRadiusChange,
+                    onCandidateSelected = onCandidateSelected,
+                    onCompareClicked = onCompareClicked,
+                    onWhereToClick = onWhereToClick
+                )
 
-                BottomSheetState.RESULTS -> {
-                    ResultsSheetContent(
-                        uiState = uiState,
-                        origin = origin,
-                        destination = destination,
-                        passengers = passengers,
-                        selectedCandidateId = selectedCandidateId,
-                        onBackToSearch = { onSheetStateChange(BottomSheetState.EXPANDED) },
-                        onRefreshClicked = onCompareClicked,
-                        onCandidateSelected = onCandidateSelected,
-                        onCategoryFilterSelected = onCategoryFilterSelected,
-                        onBookClick = onBookClick
-                    )
-                }
+                BottomSheetState.RESULTS -> RideListSheetContent(
+                    uiState = uiState,
+                    passengers = passengers,
+                    onPreferencesClick = { onSheetStateChange(BottomSheetState.EXPANDED) },
+                    onRefreshClicked = onCompareClicked,
+                    onCandidateSelected = onCandidateSelected,
+                    onCategoryFilterSelected = onCategoryFilterSelected,
+                    onBookClick = onBookClick
+                )
             }
         }
     }
 }
 
-// ---------------- COLLAPSED CONTENT ----------------
+// ---------------- HOME ----------------
 
 @Composable
-private fun CollapsedSheetContent(
+private fun HomeSheetContent(
+    origin: LocationPoint,
     passengers: Int,
     primaryMode: RidePreferenceMode,
     selectedCategory: VehicleCategory?,
     walkingRadiusMeters: Double,
-    isLoading: Boolean,
-    onExpandClicked: () -> Unit,
-    onCompareClicked: () -> Unit
+    recentLocations: List<LocationPoint>,
+    onWhereToClick: () -> Unit,
+    onRecentSelected: (LocationPoint) -> Unit,
+    onPreferencesClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onWhereToClick)
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable { onExpandClicked() }
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Find your best ride",
-                    color = White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
-                    contentDescription = "Expand controls",
-                    tint = Slate400,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
+            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "Where are you going?",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+
+    val recents = recentLocations.filterNot { it.name == origin.name }.take(HOME_RECENT_LIMIT)
+    if (recents.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(6.dp))
+        recents.forEachIndexed { index, place ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onRecentSelected(place) }
+                    .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Slate800
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val label = if (primaryMode == RidePreferenceMode.PASSENGER_COUNT) {
-                        "$passengers ${if (passengers == 1) "Passenger" else "Passengers"}"
-                    } else {
-                        selectedCategory?.displayName ?: "All Vehicles"
-                    }
-                    Text(
-                        text = label,
-                        color = Slate200,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    Icon(
+                        Icons.Default.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Slate800
-                ) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${Math.round(walkingRadiusMeters)}m walk radius",
-                        color = CyanAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        text = place.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = place.address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Button(
-            onClick = onCompareClicked,
-            enabled = !isLoading,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = EmeraldPrimary,
-                contentColor = Slate950
-            ),
-            modifier = Modifier.height(46.dp)
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = Slate950,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Text(text = "Compare", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+            if (index < recents.lastIndex) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.padding(start = 48.dp)
                 )
             }
         }
     }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Current ride preferences; tap to change.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PreferenceChip(
+            icon = Icons.Default.Person,
+            label = if (primaryMode == RidePreferenceMode.PASSENGER_COUNT) {
+                "$passengers ${if (passengers == 1) "rider" else "riders"}"
+            } else {
+                selectedCategory?.displayName ?: "Any vehicle"
+            },
+            onClick = onPreferencesClick
+        )
+        PreferenceChip(
+            icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+            label = if (walkingRadiusMeters <= 0.0) "No walking" else "Walk up to ${walkingRadiusMeters.roundToLong()} m",
+            onClick = onPreferencesClick
+        )
+    }
+    Spacer(modifier = Modifier.height(4.dp))
 }
 
-// ---------------- EXPANDED CONTENT ----------------
+@Composable
+private fun PreferenceChip(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+// ---------------- PREFERENCES ----------------
 
 @Composable
-private fun ExpandedSheetContent(
-    origin: LocationPoint,
-    destination: LocationPoint,
+private fun PreferencesSheetContent(
     passengers: Int,
     primaryMode: RidePreferenceMode,
     selectedCategory: VehicleCategory?,
@@ -328,54 +397,46 @@ private fun ExpandedSheetContent(
     candidatePickups: List<PickupPoint>,
     selectedCandidateId: String?,
     isLoading: Boolean,
+    isDestinationChosen: Boolean,
+    destinationName: String,
     onCollapseClicked: () -> Unit,
     onPassengersChange: (Int) -> Unit,
     onPrimaryModeChange: (RidePreferenceMode) -> Unit,
     onSelectedCategoryChange: (VehicleCategory?) -> Unit,
     onWalkingRadiusChange: (Double) -> Unit,
     onCandidateSelected: (String) -> Unit,
-    onCompareClicked: () -> Unit
+    onCompareClicked: () -> Unit,
+    onWhereToClick: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 480.dp)
-            .verticalScroll(scrollState)
+            .verticalScroll(rememberScrollState())
     ) {
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Ride Preferences",
-                    color = White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "Ride preferences",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Configure group capacity and vehicle preference",
-                    color = Slate400,
-                    fontSize = 12.sp
+                    text = "Group size, vehicle and how far you'll walk to save",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
             IconButton(onClick = onCollapseClicked) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Collapse sheet",
-                    tint = Slate400
-                )
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Collapse", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 1. Primary Ride Preference Selector (Mutually Exclusive: Group Size vs Ride Type)
         PrimaryRidePreferenceSelector(
             primaryMode = primaryMode,
             onModeChanged = onPrimaryModeChange,
@@ -385,99 +446,75 @@ private fun ExpandedSheetContent(
             onCategoryChanged = onSelectedCategoryChange
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // 2. Walking Radius Selector
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "MAX ACCEPTABLE WALKING DISTANCE",
-                color = Slate400,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+                text = "Walk to a cheaper pickup",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
             )
             Text(
-                text = "${Math.round(walkingRadiusMeters)}m",
-                color = CyanAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                text = if (walkingRadiusMeters <= 0.0) "Off" else "${walkingRadiusMeters.roundToLong()} m",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.walkText
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val radiusOptions = listOf(
-                Pair(0.0, "0m Curb"),
-                Pair(150.0, "150m"),
-                Pair(300.0, "300m"),
-                Pair(500.0, "500m"),
-                Pair(800.0, "800m")
-            )
-            radiusOptions.forEach { (radius, label) ->
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WALKING_RADIUS_OPTIONS.forEach { (radius, label) ->
                 val isSelected = walkingRadiusMeters == radius
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) CyanAccent else Slate800,
-                    border = BorderStroke(1.dp, if (isSelected) CyanAccent else Slate700),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .weight(1f)
                         .clickable { onWalkingRadiusChange(radius) }
                 ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (isSelected) Slate950 else White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 9.dp)
+                    )
                 }
             }
         }
 
-        // 3. Nearby Candidate Pickup Points Discovery Strip
-        if (candidatePickups.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
+        if (candidatePickups.size > 1) {
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "NEARBY PICKUP CANDIDATES (${candidatePickups.size})",
-                color = Slate400,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+                text = "Pickup spots nearby",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(candidatePickups) { candidate ->
-                    val isSelected = candidate.id == selectedCandidateId || (selectedCandidateId == null && candidate.isOriginalPickup)
+                items(candidatePickups, key = { it.id }) { candidate ->
+                    val isSelected = candidate.id == selectedCandidateId ||
+                            (selectedCandidateId == null && candidate.isOriginalPickup)
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) EmeraldPrimary.copy(alpha = 0.15f) else Slate800,
-                        border = BorderStroke(1.dp, if (isSelected) EmeraldLight else Slate700),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        ),
                         modifier = Modifier.clickable { onCandidateSelected(candidate.id) }
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
-                                text = if (candidate.isOriginalPickup) "Original Curb" else candidate.landmarkName,
-                                color = if (isSelected) EmeraldLight else White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = if (candidate.isOriginalPickup) "Your pickup" else candidate.landmarkName,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                             Text(
-                                text = "${candidate.formattedWalkingDistance} • ${candidate.formattedWalkingTime}",
-                                color = Slate400,
-                                fontSize = 10.sp
+                                text = "${candidate.formattedWalkingDistance} · ${candidate.formattedWalkingTime}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -487,203 +524,187 @@ private fun ExpandedSheetContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Compare CTA
         Button(
-            onClick = onCompareClicked,
+            onClick = if (isDestinationChosen) onCompareClicked else onWhereToClick,
             enabled = !isLoading,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = EmeraldPrimary,
-                contentColor = Slate950
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(52.dp)
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    color = Slate950,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 2.dp
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "Scanning 6 Providers...", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             } else {
-                Icon(imageVector = Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Compare Rides & Discover Savings", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isDestinationChosen) "See rides to $destinationName" else "Choose drop location",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
-// ---------------- RESULTS CONTENT (Map Preserved Underneath) ----------------
+// ---------------- RIDE LIST ----------------
 
 @Composable
-private fun ResultsSheetContent(
+private fun RideListSheetContent(
     uiState: SearchUiState,
-    origin: LocationPoint,
-    destination: LocationPoint,
     passengers: Int,
-    selectedCandidateId: String?,
-    onBackToSearch: () -> Unit,
+    onPreferencesClick: () -> Unit,
     onRefreshClicked: () -> Unit,
     onCandidateSelected: (String) -> Unit,
     onCategoryFilterSelected: (VehicleCategory?) -> Unit,
     onBookClick: (RideOption) -> Unit
 ) {
+    var sort by rememberSaveable { mutableStateOf(RideSort.CHEAPEST) }
+    val haptics = LocalHapticFeedback.current
+    val success = uiState as? SearchUiState.Success
+    val rides = remember(success, sort) { success?.displayRides(sort).orEmpty() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 520.dp)
+            .heightIn(max = 540.dp)
     ) {
-        // Top Results Header Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                IconButton(onClick = onBackToSearch, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to Ride Search Preferences",
-                        tint = White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = "${origin.name} → ${destination.name}",
-                        color = White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "$passengers ${if (passengers == 1) "Passenger" else "Passengers"} • 6 Providers Scanned",
-                        color = Slate400,
-                        fontSize = 10.sp
-                    )
-                }
-            }
-
-            IconButton(onClick = onRefreshClicked, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh Fares",
-                    tint = CyanAccent,
-                    modifier = Modifier.size(18.dp)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Choose a ride",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+                Text(
+                    text = buildString {
+                        if (success != null) append("${rides.size} rides · ")
+                        append("6 apps compared · $passengers ${if (passengers == 1) "rider" else "riders"}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onPreferencesClick) {
+                Icon(Icons.Default.Tune, contentDescription = "Ride preferences", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onRefreshClicked) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh fares", tint = MaterialTheme.colorScheme.primary)
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         when (uiState) {
-            is SearchUiState.Loading -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(color = EmeraldPrimary, strokeWidth = 3.dp)
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "Querying Uber, Ola, Rapido, Namma Yatri, BluSmart & Shoffr...",
-                        color = White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Evaluating nearby walking points for surge price drops",
-                        color = Slate400,
-                        fontSize = 11.sp
-                    )
-                }
+            is SearchUiState.Loading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Checking Uber, Ola, Rapido, Namma Yatri, BluSmart & Shoffr…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                repeat(4) { RideRowSkeleton() }
             }
 
-            is SearchUiState.Error -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(36.dp))
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(text = "Search Error", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = uiState.message, color = Slate400, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Button(
-                        onClick = onRefreshClicked,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Slate950)
-                    ) {
-                        Text(text = "Retry Search")
-                    }
-                }
+            is SearchUiState.Error -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(32.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = uiState.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = onRefreshClicked) { Text("Try again") }
             }
 
-            is SearchUiState.Idle -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = "Tap Compare to evaluate rides across all providers", color = Slate400)
-                }
-            }
+            is SearchUiState.Idle -> Text(
+                text = "Pick a drop location to see rides",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(24.dp)
+            )
 
             is SearchUiState.Success -> {
                 val result = uiState.result
-                val recommended = result.recommendedRide
-                val filteredList = uiState.filteredRides
+                val categories = remember(result.allEligibleRides) {
+                    result.allEligibleRides.map { it.vehicleCategory }.distinct()
+                }
+                var selectedRideId by remember(result) { mutableStateOf(result.recommendedRide?.id) }
+                // Switching pickup filters changes ride ids; keep the same app + vehicle selected when possible.
+                // Plain holder, not state: remembering the last pick must not trigger recomposition.
+                val lastSelectedHolder = remember(result) { arrayOfNulls<RideOption>(1) }
+                val selectedRide = rides.firstOrNull { it.id == selectedRideId }
+                    ?: lastSelectedHolder[0]?.let { prev -> rides.firstOrNull { it.provider == prev.provider && it.vehicleCategory == prev.vehicleCategory } }
+                    ?: rides.firstOrNull()
+                SideEffect { if (selectedRide != null) lastSelectedHolder[0] = selectedRide }
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 1. Recommended Ride Hero Card
-                    if (recommended != null) {
-                        item {
-                            HeroRecommendationCard(
-                                rideOption = recommended,
-                                onBookClick = onBookClick
-                            )
+                    item(key = "category_filter") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(RideSort.entries, key = { "sort_${it.name}" }) { mode ->
+                                FilterTabPill(
+                                    label = mode.label,
+                                    isSelected = sort == mode,
+                                    onClick = { sort = mode }
+                                )
+                            }
+                            item(key = "sort_divider") {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(vertical = 6.dp)
+                                        .width(1.dp)
+                                        .height(20.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
+                                )
+                            }
+                            item(key = "all_categories") {
+                                FilterTabPill(
+                                    label = "All",
+                                    isSelected = uiState.selectedCategory == null,
+                                    onClick = { onCategoryFilterSelected(null) }
+                                )
+                            }
+                            items(categories, key = { it.name }) { category ->
+                                FilterTabPill(
+                                    label = category.displayName,
+                                    isSelected = uiState.selectedCategory == category,
+                                    onClick = { onCategoryFilterSelected(category) }
+                                )
+                            }
                         }
                     }
 
-                    // 2. Pickup Savings Carousel (Alternative Pickups)
-                    item {
-                        Column {
-                            Text(
-                                text = "PICKUP SAVINGS",
-                                color = Slate400,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
+                    if (result.candidatePickups.size > 1) {
+                        item(key = "pickup_filter") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item {
+                                item(key = "all_pickups") {
                                     FilterTabPill(
-                                        label = "All Pickups (${result.allEligibleRides.size})",
+                                        label = "Any pickup",
                                         isSelected = uiState.selectedPickupId == null,
                                         onClick = { onCandidateSelected("") }
                                     )
                                 }
-                                items(result.candidatePickups) { pickup ->
+                                items(result.candidatePickups, key = { it.id }) { pickup ->
                                     FilterTabPill(
-                                        label = pickup.formattedWalkingDistance,
+                                        label = if (pickup.isOriginalPickup) "Your pickup" else "Walk ${pickup.walkingDistanceMeters.roundToLong()} m",
                                         isSelected = uiState.selectedPickupId == pickup.id,
                                         onClick = { onCandidateSelected(pickup.id) }
                                     )
@@ -692,113 +713,97 @@ private fun ResultsSheetContent(
                         }
                     }
 
-                    // 3. Vehicle Category Filters
-                    item {
-                        Column {
+                    if (rides.isEmpty()) {
+                        item(key = "empty") {
                             Text(
-                                text = "VEHICLE CATEGORY",
-                                color = Slate400,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
+                                text = "No rides match these filters. Try \"All\" or \"Any pickup\".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 20.dp)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item {
-                                    FilterTabPill(
-                                        label = "All Categories",
-                                        isSelected = uiState.selectedCategory == null,
-                                        onClick = { onCategoryFilterSelected(null) }
-                                    )
-                                }
-                                val categories = result.allEligibleRides.map { it.vehicleCategory }.distinct()
-                                items(categories) { category ->
-                                    FilterTabPill(
-                                        label = category.displayName,
-                                        isSelected = uiState.selectedCategory == category,
-                                        onClick = { onCategoryFilterSelected(category) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Provider health / normalization banner
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Slate950,
-                            border = BorderStroke(1.dp, Slate800)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = CyanAccent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Prices normalized across 6 mobility providers. Tap any option to book directly.",
-                                    color = Slate400,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
-
-                    // 5. Ride Options List
-                    if (filteredList.isEmpty()) {
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = Slate950)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "No rides match current filter",
-                                        color = White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Try clearing category or pickup filters",
-                                        color = Slate400,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
                         }
                     } else {
-                        items(filteredList) { ride ->
+                        items(rides, key = { it.id }) { ride ->
                             RideOptionCard(
                                 rideOption = ride,
-                                onBookClick = onBookClick
+                                onBookClick = {
+                                    if (selectedRideId != it.id) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedRideId = it.id
+                                },
+                                isSelected = ride.id == selectedRide?.id,
+                                isBest = ride.id == result.recommendedRide?.id
                             )
                         }
                     }
 
-                    // 6. Sponsored Placement Card
-                    item {
-                        SponsoredPlacementCard()
+                    item(key = "estimate_note") {
+                        Text(
+                            text = "Fares are estimates from public tariffs. You'll confirm the final price in the provider's app. " +
+                                    "HopShare is independent and not affiliated with any ride provider.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                }
 
-                    item {
-                        Spacer(modifier = Modifier.height(14.dp))
+                if (selectedRide != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onBookClick(selectedRide)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Text(
+                            text = "Book ${selectedRide.vehicleCategory.displayName} on ${selectedRide.provider.displayName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = selectedRide.fare.formattedTotal,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/** Placeholder ride row with a soft pulse while fares load. */
+@Composable
+private fun RideRowSkeleton() {
+    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "skeletonAlpha"
+    )
+    val block = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = pulse)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(48.dp).background(block, RoundedCornerShape(14.dp)))
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(modifier = Modifier.width(120.dp).height(14.dp).background(block, RoundedCornerShape(4.dp)))
+            Box(modifier = Modifier.width(180.dp).height(10.dp).background(block, RoundedCornerShape(4.dp)))
+        }
+        Box(modifier = Modifier.width(48.dp).height(18.dp).background(block, RoundedCornerShape(4.dp)))
     }
 }

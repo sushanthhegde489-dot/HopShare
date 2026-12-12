@@ -2,19 +2,19 @@ package com.sushanth.hopshare.ui.ads
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,39 +28,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
-import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.MaroonPrimary
-import com.sushanth.hopshare.ui.theme.RoseAccent
+import com.sushanth.hopshare.BuildConfig
 
 object AdConfig {
-    // Official Google AdMob Test Banner Unit ID
-    const val TEST_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
+    /** Live unit in release builds with ADMOB_BANNER_ID set; Google's adaptive-banner test unit otherwise. */
+    val BANNER_AD_UNIT_ID: String = BuildConfig.ADMOB_BANNER_ID
+    val USING_TEST_ADS: Boolean = BuildConfig.USING_TEST_ADS
 }
 
 /**
- * Anchored adaptive banner component in a dedicated bottom layout region.
- * Completely separate from booking confirmation buttons to prevent accidental clicks.
+ * Anchored adaptive banner in its own bottom slot, away from booking buttons to avoid accidental taps.
+ * Shows nothing for Pro users or during booking. Until consent allows ads, or when no ad fills,
+ * it shows HopShare's own "go ad-free" promo instead.
  */
 @Composable
 fun HopShareAdBanner(
+    canRequestAds: Boolean,
+    isPro: Boolean,
+    onGoProClick: () -> Unit,
     modifier: Modifier = Modifier,
-    adUnitId: String = AdConfig.TEST_BANNER_AD_UNIT_ID,
+    proPrice: String? = null,
+    adUnitId: String = AdConfig.BANNER_AD_UNIT_ID,
     isTransactionStepActive: Boolean = false
 ) {
-    // Hide advertising completely during critical booking, pickup confirmation, and transaction steps
-    if (isTransactionStepActive) return
-
-    var isAdLoaded by remember { mutableStateOf(false) }
-    var adViewRef by remember { mutableStateOf<AdView?>(null) }
+    if (isPro || isTransactionStepActive) return
 
     Surface(
         modifier = modifier
@@ -73,99 +77,106 @@ fun HopShareAdBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .heightIn(min = 50.dp),
             contentAlignment = Alignment.Center
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxWidth(),
-                factory = { context: Context ->
-                    AdView(context).apply {
-                        setAdSize(AdSize.BANNER)
-                        setAdUnitId(adUnitId)
-                        adListener = object : AdListener() {
-                            override fun onAdLoaded() {
-                                isAdLoaded = true
-                            }
-
-                            override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                                isAdLoaded = false
-                            }
-                        }
-                        loadAd(AdRequest.Builder().build())
-                        adViewRef = this
-                    }
-                }
-            )
-
-            // Graceful non-intrusive sponsor placeholder when offline or test ad fails to fill
-            if (!isAdLoaded) {
-                FallbackSponsorBanner()
+            // Once an ad has shown, keep it: a failed refresh leaves the old creative up, and drawing our promo
+            // over a live ad would break AdMob's no-overlap rule.
+            var hasShownAd by remember(canRequestAds) { mutableStateOf(false) }
+            if (canRequestAds) {
+                AdaptiveBannerView(adUnitId = adUnitId, onLoaded = { hasShownAd = true })
             }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            adViewRef?.destroy()
-            adViewRef = null
+            if (!hasShownAd) {
+                GoAdFreePromo(price = proPrice, onClick = onGoProClick)
+            }
         }
     }
 }
 
 @Composable
-fun FallbackSponsorBanner(modifier: Modifier = Modifier) {
+private fun AdaptiveBannerView(adUnitId: String, onLoaded: () -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val widthDp = with(density) { windowWidthPx.toDp().value.toInt() } - 24 // Surface horizontal padding
+    var adView by remember { mutableStateOf<AdView?>(null) }
+
+    DisposableEffect(lifecycleOwner, adView) {
+        val view = adView
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> view?.resume()
+                Lifecycle.Event.ON_PAUSE -> view?.pause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxWidth(),
+        factory = { context: Context ->
+            AdView(context).apply {
+                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp.coerceAtLeast(320)))
+                this.adUnitId = adUnitId
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() = onLoaded()
+                    override fun onAdFailedToLoad(loadAdError: LoadAdError) = Unit // promo stays until an ad fills
+                }
+                loadAd(AdRequest.Builder().build())
+                adView = this
+            }
+        },
+        onRelease = { view ->
+            view.destroy()
+            if (adView === view) adView = null
+        }
+    )
+}
+
+/** HopShare's own upsell. Not a third-party ad, so it carries no "Sponsored" label. */
+@Composable
+fun GoAdFreePromo(price: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .padding(horizontal = 12.dp),
+            .heightIn(min = 50.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(EmeraldPrimary.copy(alpha = 0.15f))
-                .border(1.dp, EmeraldPrimary.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Info,
+                imageVector = Icons.Default.WorkspacePremium,
                 contentDescription = null,
-                tint = EmeraldPrimary,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp)
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "COMMUTER DISCOVERY PARTNER",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = EmeraldPrimary
-                )
+                text = "Go ad-free with HopShare Pro",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Zero Commission Auto Rides • Powered by Namma Yatri & Beckn",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                text = if (price != null) "One-time $price · supports the app" else "One-time purchase · supports the app",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = "SPONSORED",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = "Upgrade",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }

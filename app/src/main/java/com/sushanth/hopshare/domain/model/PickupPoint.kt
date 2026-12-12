@@ -1,5 +1,7 @@
 package com.sushanth.hopshare.domain.model
 
+import kotlin.math.roundToLong
+
 /**
  * A candidate pickup point with walking distance and pedestrian transit time relative to the user.
  */
@@ -15,7 +17,7 @@ data class PickupPoint(
         get() = if (isOriginalPickup || walkingDistanceMeters < 10.0) {
             "Current Location (0m)"
         } else {
-            "${Math.round(walkingDistanceMeters)}m walk"
+            "${walkingDistanceMeters.roundToLong()}m walk"
         }
 
     val formattedWalkingTime: String

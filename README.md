@@ -22,10 +22,10 @@ HopShare is an autonomous, smart ride-price comparison and discovery Android app
 
 HopShare follows **Modern Android Architecture** and **Clean Architecture** patterns with strict unidirectional data flow (UDF).
 
-- **Language & Runtime**: Kotlin 2.2+, OpenJDK 25
+- **Language & Runtime**: Kotlin 2.2+, JDK 17+
 - **UI Framework**: Jetpack Compose & Material 3 (Compose BOM 2026.02.01)
 - **Architecture**: Clean Architecture (Presentation $\to$ Domain $\to$ Data $\to$ Provider Adapters)
-- **Concurrency**: Kotlin Coroutines & Reactive `StateFlow` / `SharedFlow`
+- **Concurrency**: Kotlin Coroutines & Reactive `StateFlow`
 - **Location & Maps**: OpenStreetMap (osmdroid) & Google Maps Compose with custom gesture canvas projection
 - **Dependency Injection**: Constructor-based Dependency Injection via `AppContainer`
 - **Build System**: Android Gradle Plugin (AGP) 9.4+, Gradle 9.6+, Version Catalog (`libs.versions.toml`)
@@ -64,12 +64,11 @@ HopShare/
 │   │   │   │   │       ├── CompareRidesUseCase.kt
 │   │   │   │   │       └── GetPriceHistoryUseCase.kt
 │   │   │   │   ├── data/
-│   │   │   │   │   ├── local/                            # Datastore preferences & price repository
+│   │   │   │   │   ├── local/                            # DataStore preferences & price repository
 │   │   │   │   │   │   ├── PriceHistoryRepository.kt
 │   │   │   │   │   │   └── UserPreferencesRepository.kt
-│   │   │   │   │   ├── location/                         # Geolocation, POI search, & routing
+│   │   │   │   │   ├── location/                         # Geolocation & POI discovery
 │   │   │   │   │   │   ├── LocationService.kt
-│   │   │   │   │   │   ├── PedestrianRoutingService.kt
 │   │   │   │   │   │   ├── PickupCandidateGenerator.kt
 │   │   │   │   │   │   └── PlacesSearchService.kt
 │   │   │   │   │   └── provider/                         # Mobility provider adapters & tariffs
@@ -95,7 +94,7 @@ HopShare/
 │   │   │   │       │   ├── RideDiscoveryBottomSheet.kt
 │   │   │   │       │   ├── RideOptionCard.kt
 │   │   │   │       │   └── SponsoredPlacementCard.kt
-│   │   │   │       ├── map/                              # Map canvases (Google Maps & OSM)
+│   │   │   │       ├── map/                              # Map canvases (Google Maps, OSM & Vector)
 │   │   │   │       │   ├── GoogleMapsCanvas.kt
 │   │   │   │       │   ├── HopShareMapView.kt
 │   │   │   │       │   ├── InteractiveMapCanvas.kt
@@ -106,8 +105,6 @@ HopShare/
 │   │   │   │       ├── screen/                           # Primary application screens
 │   │   │   │       │   ├── HistoryScreen.kt
 │   │   │   │       │   ├── LocationSelectionScreen.kt
-│   │   │   │       │   ├── ResultsScreen.kt
-│   │   │   │       │   ├── SearchScreen.kt
 │   │   │   │       │   └── SettingsScreen.kt
 │   │   │   │       ├── theme/                            # Material 3 colors, typography, theme
 │   │   │   │       │   ├── Color.kt
@@ -120,7 +117,6 @@ HopShare/
 │   │   └── test/java/com/sushanth/hopshare/              # Unit test suites
 │   │       ├── BookingOrchestratorTest.kt
 │   │       ├── CompareRidesUseCaseTest.kt
-│   │       ├── ExampleUnitTest.kt
 │   │       ├── FareEnginePreferenceTest.kt
 │   │       ├── FareEngineTest.kt
 │   │       ├── MapArchitectureTest.kt
@@ -131,28 +127,12 @@ HopShare/
 │   │       └── RideSearchViewModelTest.kt
 │   └── build.gradle.kts
 ├── docs/engineering/                                     # Complete technical documentation suite
-│   ├── 00_MASTER_CONTEXT.md
-│   ├── 01_FILE_MAP.md
-│   ├── 02_IMPLEMENTATION_PLAN.md
-│   ├── 03_IMPLEMENTATION_LOG.md
-│   ├── 04_ARCHITECTURE_AND_DATA_FLOW.md
-│   ├── 05_PROVIDER_INTEGRATIONS.md
-│   ├── 06_TESTING_AND_QUALITY.md
-│   ├── 07_DECISIONS_AND_ADR.md
-│   ├── 08_KNOWN_ISSUES_AND_RISKS.md
-│   ├── 09_RELEASE_READINESS.md
-│   ├── 10_NEXT_ACTION.md
-│   ├── 11_PRODUCT_REQUIREMENTS.md
-│   ├── 12_UI_UX_SPECIFICATION.md
-│   ├── 13_FARE_ENGINE_SPECIFICATION.md
-│   ├── 14_DATA_GOVERNANCE.md
-│   ├── 15_ADAPTIVE_PLAN_HISTORY.md
-│   └── 16_ADS_SETUP_GUIDE.md
 ├── gradle/
 │   ├── wrapper/
 │   └── libs.versions.toml
 ├── .gitignore
 ├── build.gradle.kts
+├── fixes.md                                              # Comprehensive log of codebase fixes
 ├── gradle.properties
 ├── gradlew
 └── settings.gradle.kts
@@ -164,7 +144,7 @@ HopShare/
 
 ### Prerequisites
 - **Android Studio Ladybug | 2024.2+** or newer
-- **JDK 17 or JDK 21+** (e.g. OpenJDK 25)
+- **JDK 17 or JDK 21+**
 - **Android SDK API 35 / 37**
 
 ### Building the Project
@@ -184,4 +164,4 @@ cd HopShare
 ---
 
 ## 📄 License
-This project is licensed under the Apache License 2.0 or MIT License. See [LICENSE](LICENSE) for details.
+This project is licensed under the Apache License 2.0 or MIT License.

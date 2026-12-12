@@ -1,5 +1,7 @@
 package com.sushanth.hopshare.domain.model
 
+import kotlin.math.roundToLong
+
 /**
  * Normalized fare calculation model with transparent fee breakdowns and uncertainty bounds.
  */
@@ -25,5 +27,5 @@ data class FareEstimate(
         get() = surgeMultiplier > 1.05
 
     val formattedTotal: String
-        get() = "₹${Math.round(totalFare)}"
+        get() = "₹${totalFare.roundToLong()}"
 }

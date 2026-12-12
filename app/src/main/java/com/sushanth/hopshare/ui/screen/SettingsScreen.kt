@@ -1,11 +1,18 @@
 package com.sushanth.hopshare.ui.screen
 
-import android.content.Context
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.sushanth.hopshare.data.local.MAX_WALKING_LIMIT_METERS
 import android.content.Intent
+import android.widget.Toast
+import com.sushanth.hopshare.BuildConfig
+import com.sushanth.hopshare.ui.ads.AdConfig
+import com.sushanth.hopshare.ui.ads.MonetizationUi
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.WorkspacePremium
 import android.net.Uri
-import androidx.core.net.toUri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +34,9 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,8 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,40 +63,50 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.sushanth.hopshare.data.local.RidePreferenceMode
 import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.ui.map.OsmConfig
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.heightIn
+import com.sushanth.hopshare.ui.theme.bestOnColor
 import com.sushanth.hopshare.ui.theme.EmeraldPrimary
-import com.sushanth.hopshare.ui.theme.MaroonPrimary
 import com.sushanth.hopshare.ui.theme.RoseAccent
 import com.sushanth.hopshare.ui.theme.ThemeMode
+import com.sushanth.hopshare.ui.theme.ThemePalette
+import kotlin.math.roundToLong
 
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeChanged: (ThemeMode) -> Unit,
+    themePalette: ThemePalette = ThemePalette.DEFAULT_MAROON,
+    onThemePaletteChanged: (ThemePalette) -> Unit = {},
     preferenceMode: RidePreferenceMode,
     onPreferenceModeChanged: (RidePreferenceMode) -> Unit,
     passengerCount: Int,
     onPassengerCountChanged: (Int) -> Unit,
-    defaultCategory: VehicleCategory,
+    /** Null means "Any": the cheapest vehicle that fits the group is picked. */
+    defaultCategory: VehicleCategory?,
     onDefaultCategoryChanged: (VehicleCategory) -> Unit,
     maxWalkingDistanceMeters: Double,
     onMaxWalkingDistanceChanged: (Double) -> Unit,
     savedHome: LocationPoint?,
     savedWork: LocationPoint?,
     hasLocationPermission: Boolean,
-    currency: String,
-    onCurrencyChanged: (String) -> Unit,
-    distanceUnit: String,
-    onDistanceUnitChanged: (String) -> Unit,
+    onRequestLocationPermission: () -> Unit = {},
     onClearAllHistory: () -> Unit,
     onBack: () -> Unit,
+    monetization: MonetizationUi = MonetizationUi(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -123,7 +133,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "HopShare Settings",
+                    text = "Settings",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -131,8 +141,8 @@ fun SettingsScreen(
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 // Section 1: Account and Preferences
-                item {
-                    SettingsSectionTitle("ACCOUNT & PREFERENCES")
+                item(key = "section_account_prefs") {
+                    SettingsSectionTitle("PREFERENCES")
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -140,69 +150,20 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            // Guest mode banner
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(MaroonPrimary.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = MaroonPrimary, modifier = Modifier.size(20.dp))
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text("Account Status: Guest / Local", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                                    Text("Privacy-first operation (zero account mandatory)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
-
                             // Default Ride Selection Mode
                             Text("Default Ride Selection Mode", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ModeChip(
-                                    title = "Group Size",
+                                    title = "Group Size ($passengerCount)",
                                     isSelected = preferenceMode == RidePreferenceMode.PASSENGER_COUNT,
                                     onClick = { onPreferenceModeChanged(RidePreferenceMode.PASSENGER_COUNT) }
                                 )
                                 ModeChip(
-                                    title = "Ride Type",
+                                    title = "Ride Type (${defaultCategory?.displayName?.take(10) ?: "Any"})",
                                     isSelected = preferenceMode == RidePreferenceMode.RIDE_TYPE,
                                     onClick = { onPreferenceModeChanged(RidePreferenceMode.RIDE_TYPE) }
                                 )
-                            }
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
-
-                            // Currency & Distance Units
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Currency Symbol", style = MaterialTheme.typography.bodyMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    UnitChip(label = "₹ (INR)", isSelected = currency == "₹", onClick = { onCurrencyChanged("₹") })
-                                    UnitChip(label = "$ (USD)", isSelected = currency == "$", onClick = { onCurrencyChanged("$") })
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Distance Unit", style = MaterialTheme.typography.bodyMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    UnitChip(label = "Kilometers (km)", isSelected = distanceUnit == "km", onClick = { onDistanceUnitChanged("km") })
-                                    UnitChip(label = "Miles (mi)", isSelected = distanceUnit == "mi", onClick = { onDistanceUnitChanged("mi") })
-                                }
                             }
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
@@ -211,8 +172,14 @@ fun SettingsScreen(
                             Text("Appearance & Theme", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                             Spacer(modifier = Modifier.height(6.dp))
                             ThemeOptionRow(title = "System Default", icon = Icons.Default.BrightnessAuto, isSelected = themeMode == ThemeMode.SYSTEM, onClick = { onThemeChanged(ThemeMode.SYSTEM) })
-                            ThemeOptionRow(title = "Dark Velvet (Uber-Black Style)", icon = Icons.Default.DarkMode, isSelected = themeMode == ThemeMode.DARK, onClick = { onThemeChanged(ThemeMode.DARK) })
-                            ThemeOptionRow(title = "Light Pearl (Clean Pearl Style)", icon = Icons.Default.LightMode, isSelected = themeMode == ThemeMode.LIGHT, onClick = { onThemeChanged(ThemeMode.LIGHT) })
+                            ThemeOptionRow(title = "Dark", icon = Icons.Default.DarkMode, isSelected = themeMode == ThemeMode.DARK, onClick = { onThemeChanged(ThemeMode.DARK) })
+                            ThemeOptionRow(title = "Light", icon = Icons.Default.LightMode, isSelected = themeMode == ThemeMode.LIGHT, onClick = { onThemeChanged(ThemeMode.LIGHT) })
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Accent colour", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            Text(themePalette.displayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            PalettePicker(selected = themePalette, onSelected = onThemePaletteChanged)
                         }
                     }
 
@@ -220,7 +187,7 @@ fun SettingsScreen(
                 }
 
                 // Section 2: Ride Discovery & Walking Radius
-                item {
+                item(key = "section_walking_radius") {
                     SettingsSectionTitle("RIDE DISCOVERY & WALKING RADIUS")
 
                     Surface(
@@ -235,23 +202,23 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Maximum Walking Radius", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                                 }
-                                Text("${Math.round(maxWalkingDistanceMeters)}m", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary))
+                                Text("${maxWalkingDistanceMeters.roundToLong()}m", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary))
                             }
 
                             Slider(
                                 value = maxWalkingDistanceMeters.toFloat(),
                                 onValueChange = { onMaxWalkingDistanceChanged(it.toDouble()) },
-                                valueRange = 0f..800f,
-                                steps = 15,
-                                colors = SliderDefaults.colors(thumbColor = EmeraldPrimary, activeTrackColor = EmeraldPrimary)
+                                valueRange = 0f..MAX_WALKING_LIMIT_METERS.toFloat(),
+                                steps = 19, // 50 m increments
+                                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary)
                             )
 
                             Text(
-                                text = "Alternative pickup points will be generated up to ${Math.round(maxWalkingDistanceMeters)}m from your origin to discover lower tariffs and bypass surge zones.",
+                                text = "Alternative pickup points will be generated up to ${maxWalkingDistanceMeters.roundToLong()}m from your origin to discover lower tariffs and bypass surge zones.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -262,7 +229,7 @@ fun SettingsScreen(
                 }
 
                 // Section 3: Location and Privacy
-                item {
+                item(key = "section_location_privacy") {
                     SettingsSectionTitle("LOCATION & PRIVACY")
 
                     Surface(
@@ -276,8 +243,8 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = if (hasLocationPermission) EmeraldPrimary else MaroonPrimary, modifier = Modifier.size(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = if (hasLocationPermission) EmeraldPrimary else MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text("Precise Location Permission", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
@@ -287,13 +254,24 @@ fun SettingsScreen(
 
                                 TextButton(
                                     onClick = {
-                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
+                                        if (!hasLocationPermission) {
+                                            onRequestLocationPermission()
+                                        } else {
+                                            try {
+                                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                    data = Uri.fromParts("package", context.packageName, null)
+                                                }
+                                                context.startActivity(intent)
+                                            } catch (_: Exception) {
+                                                // Ignore if Settings activity unavailable
+                                            }
                                         }
-                                        context.startActivity(intent)
                                     }
                                 ) {
-                                    Text("App Settings", color = MaroonPrimary)
+                                    Text(
+                                        text = if (!hasLocationPermission) "Grant Permission" else "App Settings",
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
 
@@ -322,9 +300,9 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
 
-                // Section 4: Advertising and Monetization
-                item {
-                    SettingsSectionTitle("ADVERTISING & MONETIZATION")
+                // Section 4: HopShare Pro and ad privacy
+                item(key = "section_pro") {
+                    SettingsSectionTitle("HOPSHARE PRO")
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -332,17 +310,52 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text("Non-Intrusive Monetization", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (monetization.isPro) "Pro is active" else "Remove ads with Pro",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "HopShare displays anchored adaptive Google AdMob banners in a dedicated bottom layout region. Ads are strictly isolated from the fare comparison engine and never affect ranking.",
+                                text = if (monetization.isPro) {
+                                    "Thanks for supporting HopShare. You won't see ads on any device signed in to this Google account."
+                                } else {
+                                    "A one-time purchase that removes all ads and supports development. Ads never affect fare ranking."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Ad unit: ca-app-pub-3940256099942544/6300978111 (Official Test Unit)",
-                                style = MaterialTheme.typography.labelSmall.copy(color = MaroonPrimary)
-                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!monetization.isPro) {
+                                    Button(onClick = monetization.onBuyPro, shape = RoundedCornerShape(10.dp)) {
+                                        Text(monetization.proPrice?.let { "Go Pro · $it" } ?: "Go Pro")
+                                    }
+                                }
+                                TextButton(onClick = monetization.onRestorePurchases) {
+                                    Text("Restore purchase")
+                                }
+                            }
+
+                            if (monetization.privacyOptionsRequired) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
+                                SettingsLinkRow(
+                                    title = "Ad privacy choices",
+                                    subtitle = "Change how ads use your data",
+                                    onClick = monetization.onPrivacyOptions
+                                )
+                            }
+                            if (AdConfig.USING_TEST_ADS) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Test ads build",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -350,7 +363,7 @@ fun SettingsScreen(
                 }
 
                 // Section 5: Support and Application Information
-                item {
+                item(key = "section_support_legal") {
                     SettingsSectionTitle("SUPPORT & LEGAL INFORMATION")
 
                     Surface(
@@ -359,8 +372,23 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text("HopShare v1.0.0", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                            Text("Autonomous smart ride-price comparison and discovery", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("HopShare ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            Text("Compare estimated ride fares across apps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
+
+                            SettingsLinkRow(
+                                title = "Privacy policy",
+                                subtitle = "What HopShare stores and shares",
+                                onClick = { openUrl(context, BuildConfig.PRIVACY_POLICY_URL) }
+                            )
+                            SettingsLinkRow(
+                                title = "Contact support",
+                                subtitle = BuildConfig.SUPPORT_EMAIL,
+                                onClick = {
+                                    openUrl(context, "mailto:${BuildConfig.SUPPORT_EMAIL}?subject=HopShare%20${BuildConfig.VERSION_NAME}")
+                                }
+                            )
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 10.dp))
 
@@ -368,19 +396,33 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        val intent = Intent(Intent.ACTION_VIEW, OsmConfig.ATTRIBUTION_URL.toUri())
-                                        context.startActivity(intent)
+                                        try {
+                                            val intent = Intent(Intent.ACTION_VIEW, OsmConfig.ATTRIBUTION_URL.toUri())
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {
+                                            // Ignore if browser unavailable
+                                        }
                                     },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Map Attribution & Data Source", style = MaterialTheme.typography.bodyMedium)
-                                Text(OsmConfig.ATTRIBUTION_TEXT, style = MaterialTheme.typography.bodySmall.copy(color = EmeraldPrimary, fontWeight = FontWeight.Bold))
+                                Text(OsmConfig.ATTRIBUTION_TEXT, style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold))
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            Text("Privacy-First Guarantee: No location history is uploaded to third-party ad networks or brokers.", style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                            Text(
+                                text = "Your trips and price history stay on this device. Place searches are sent to Google (via your phone's location service) and Photon (OpenStreetMap), and map tiles load from OpenFreeMap. " +
+                                        "Ads are served by Google AdMob, which may use your device's advertising ID.",
+                                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "HopShare is an independent app and is not affiliated with, endorsed by or sponsored by Uber, Ola, Rapido, Namma Yatri, BluSmart or Shoffr. " +
+                                        "Their names are trademarks of their respective owners. Fares shown are estimates.",
+                                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            )
                         }
                     }
 
@@ -393,7 +435,7 @@ fun SettingsScreen(
             AlertDialog(
                 onDismissRequest = { showClearConfirmDialog = false },
                 title = { Text("Clear All Stored Data?") },
-                text = { Text("This will permanently remove your recent search history, cached transit hubs, and price observations from local device storage.") },
+                text = { Text("This removes your recent searches, saved places and price history from this device. Your settings and HopShare Pro purchase are kept.") },
                 confirmButton = {
                     Button(
                         onClick = {
@@ -415,6 +457,32 @@ fun SettingsScreen(
     }
 }
 
+private fun openUrl(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: Exception) {
+        Toast.makeText(context, "No app found to open this link", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun SettingsLinkRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+    }
+}
+
 @Composable
 fun SettingsSectionTitle(title: String) {
     Text(
@@ -432,17 +500,21 @@ fun SettingsSectionTitle(title: String) {
 fun ModeChip(title: String, isSelected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) MaroonPrimary else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.clickable { onClick() }
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-            ),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    // onPrimary, not white: light accents (monochrome, amber, cyan) are near-white in dark mode.
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                )
+            )
+        }
     }
 }
 
@@ -450,17 +522,53 @@ fun ModeChip(title: String, isSelected: Boolean, onClick: () -> Unit) {
 fun UnitChip(label: String, isSelected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.clickable { onClick() }
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
             ),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
+    }
+}
+
+/** Row of colour swatches, one per [ThemePalette] (same set as PopLauncher). */
+@Composable
+private fun PalettePicker(selected: ThemePalette, onSelected: (ThemePalette) -> Unit) {
+    // Each swatch gets an equal share of the row (about 43 dp on a 360 dp phone) as its touch target.
+    Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+        ThemePalette.entries.forEach { palette ->
+            val isSelected = palette.id == selected.id
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelected(palette) })
+                    .semantics { contentDescription = "${palette.displayName} accent" },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(palette.primary)
+                        .border(
+                            width = if (isSelected) 3.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = bestOnColor(palette.primary), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -470,15 +578,16 @@ fun ThemeOptionRow(title: String, icon: ImageVector, isSelected: Boolean, onClic
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = if (isSelected) MaroonPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(10.dp))
         Text(text = title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         if (isSelected) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = MaroonPrimary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }

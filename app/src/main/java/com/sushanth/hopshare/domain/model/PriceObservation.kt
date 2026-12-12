@@ -28,5 +28,7 @@ data class RoutePriceSummary(
     val sampleCount: Int,
     val currency: String = "INR",
     val lastObservedTimestampMillis: Long,
-    val providerBreakdowns: Map<ProviderType, Double> = emptyMap()
+    val providerBreakdowns: Map<ProviderType, Double> = emptyMap(),
+    /** false = no samples for this exact route yet, so the numbers come from trips of similar length. */
+    val isExactCorridorMatch: Boolean = true
 )

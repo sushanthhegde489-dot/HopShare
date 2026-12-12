@@ -4,6 +4,7 @@ import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.domain.model.PickupPoint
 import com.sushanth.hopshare.domain.model.ProviderType
 import com.sushanth.hopshare.domain.model.RideOption
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -14,15 +15,19 @@ import kotlinx.coroutines.withTimeoutOrNull
  * individual 4-second timeouts, and resilient partial-failure isolation.
  */
 class ProviderManager(
-    private val adapters: List<RideProviderAdapter> = listOf(
-        UberAdapter(),
-        OlaAdapter(),
-        RapidoAdapter(),
-        NammaYatriAdapter(),
-        BluSmartAdapter(),
-        ShoffrAdapter()
-    )
+    private val adapters: List<RideProviderAdapter> = defaultAdapters()
 ) {
+    companion object {
+        fun defaultAdapters(uberAffiliateClientId: String = ""): List<RideProviderAdapter> = listOf(
+            UberAdapter(uberAffiliateClientId),
+            OlaAdapter(),
+            RapidoAdapter(),
+            NammaYatriAdapter(),
+            BluSmartAdapter(),
+            ShoffrAdapter()
+        )
+    }
+
     data class ProviderQueryResult(
         val rideOptions: List<RideOption>,
         val providerStatuses: Map<ProviderType, String>
@@ -34,7 +39,7 @@ class ProviderManager(
         pickupPoint: PickupPoint,
         timeoutMillis: Long = 4000L
     ): ProviderQueryResult = coroutineScope {
-        val statuses = mutableMapOf<ProviderType, String>()
+        val statuses = LinkedHashMap<ProviderType, String>(adapters.size)
 
         val deferredResults = adapters.map { adapter ->
             async {
@@ -42,21 +47,17 @@ class ProviderManager(
                     val result = withTimeoutOrNull(timeoutMillis) {
                         adapter.getEstimates(origin, destination, pickupPoint)
                     }
-                    if (result != null) {
-                        Pair(adapter.providerType, result)
-                    } else {
-                        // Timed out
-                        Pair(adapter.providerType, emptyList<RideOption>())
-                    }
-                } catch (e: Exception) {
-                    // Handled error
-                    Pair(adapter.providerType, emptyList<RideOption>())
+                    adapter.providerType to (result ?: emptyList())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    adapter.providerType to emptyList<RideOption>()
                 }
             }
         }
 
         val completed = deferredResults.awaitAll()
-        val allOptions = mutableListOf<RideOption>()
+        val allOptions = ArrayList<RideOption>(completed.size * 3)
 
         for ((providerType, options) in completed) {
             if (options.isNotEmpty()) {

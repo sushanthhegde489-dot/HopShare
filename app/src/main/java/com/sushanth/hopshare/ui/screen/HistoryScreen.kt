@@ -1,5 +1,8 @@
 package com.sushanth.hopshare.ui.screen
 
+import com.sushanth.hopshare.ui.theme.bestOnColor
+import com.sushanth.hopshare.ui.theme.walkText
+import com.sushanth.hopshare.ui.theme.savingsText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,24 +42,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.ui.theme.CyanAccent
-import com.sushanth.hopshare.ui.theme.EmeraldLight
 import com.sushanth.hopshare.ui.theme.EmeraldPrimary
 import com.sushanth.hopshare.ui.theme.RoseAlert
-import com.sushanth.hopshare.ui.theme.Slate200
-import com.sushanth.hopshare.ui.theme.Slate400
-import com.sushanth.hopshare.ui.theme.Slate700
-import com.sushanth.hopshare.ui.theme.Slate800
-import com.sushanth.hopshare.ui.theme.Slate900
-import com.sushanth.hopshare.ui.theme.Slate950
 import com.sushanth.hopshare.ui.theme.White
 import com.sushanth.hopshare.ui.viewmodel.HistoryViewModel
+import kotlin.math.roundToLong
 
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel,
     origin: LocationPoint,
     destination: LocationPoint,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** False until the user picks a drop; the destination is then only a placeholder. */
+    isDestinationChosen: Boolean = true
 ) {
     val summary by viewModel.summary.collectAsState()
     val totalCount by viewModel.totalObservationsCount.collectAsState()
@@ -71,7 +69,7 @@ fun HistoryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Slate950)
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
@@ -84,25 +82,25 @@ fun HistoryScreen(
             Column {
                 Text(
                     text = "Price History",
-                    color = White,
+                    color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Historical corridor averages & fare distributions",
-                    color = Slate400,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             }
 
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Slate900,
-                border = BorderStroke(1.dp, Slate700)
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             ) {
                 Text(
                     text = "$totalCount SAMPLES",
-                    color = CyanAccent,
+                    color = MaterialTheme.colorScheme.walkText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -116,15 +114,16 @@ fun HistoryScreen(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = Slate900),
-            border = BorderStroke(1.dp, Slate700)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "CURRENT CORRIDOR", color = Slate400, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(text = "CURRENT CORRIDOR", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${origin.name} ➔ ${destination.name}",
-                    color = White,
+                    text = if (isDestinationChosen) "${origin.name} ➔ ${destination.name}"
+                    else "Choose a drop on the Ride tab to see prices for your route",
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -133,19 +132,19 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (summary != null) {
-            val sum = summary!!
+        val sum = summary.takeIf { isDestinationChosen }
+        if (sum != null) {
             // Summary Stats Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Slate900),
-                border = BorderStroke(1.dp, Slate700)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "OBSERVED FARE SPREAD",
-                        color = Slate400,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -156,16 +155,20 @@ fun HistoryScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        StatColumn(label = "LOWEST", value = "₹${Math.round(sum.minObservedFare)}", color = EmeraldLight)
-                        StatColumn(label = "MEDIAN", value = "₹${Math.round(sum.medianObservedFare)}", color = CyanAccent)
-                        StatColumn(label = "PEAK / SURGE", value = "₹${Math.round(sum.maxObservedFare)}", color = White)
+                        StatColumn(label = "LOWEST", value = "₹${sum.minObservedFare.roundToLong()}", color = MaterialTheme.colorScheme.savingsText)
+                        StatColumn(label = "MEDIAN", value = "₹${sum.medianObservedFare.roundToLong()}", color = MaterialTheme.colorScheme.walkText)
+                        StatColumn(label = "PEAK / SURGE", value = "₹${sum.maxObservedFare.roundToLong()}", color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "Based on ${sum.sampleCount} anonymized local observations in this corridor.",
-                        color = Slate400,
+                        text = if (sum.isExactCorridorMatch) {
+                            "Based on ${sum.sampleCount} anonymized observations on this route."
+                        } else {
+                            "No data for this route yet. Showing ${sum.sampleCount} trips of similar distance."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp
                     )
                 }
@@ -177,7 +180,7 @@ fun HistoryScreen(
             if (sum.providerBreakdowns.isNotEmpty()) {
                 Text(
                     text = "AVERAGE BY MOBILITY PROVIDER",
-                    color = Slate400,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -189,8 +192,8 @@ fun HistoryScreen(
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Slate900),
-                        border = BorderStroke(1.dp, Slate800)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                     ) {
                         Row(
                             modifier = Modifier
@@ -206,7 +209,8 @@ fun HistoryScreen(
                                 ) {
                                     Text(
                                         text = provider.displayName,
-                                        color = White,
+                                        // Brand colours range from yellow to navy; pick white or dark per brand.
+                                        color = bestOnColor(Color(provider.brandHexColor)),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -215,8 +219,8 @@ fun HistoryScreen(
                             }
 
                             Text(
-                                text = "Avg ~₹${Math.round(avgFare)}",
-                                color = White,
+                                text = "Avg ~₹${avgFare.roundToLong()}",
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -229,8 +233,8 @@ fun HistoryScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Slate900),
-                border = BorderStroke(1.dp, Slate700)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             ) {
                 Column(
                     modifier = Modifier
@@ -238,13 +242,13 @@ fun HistoryScreen(
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(imageVector = Icons.Default.Analytics, contentDescription = null, tint = Slate400, modifier = Modifier.size(40.dp))
+                    Icon(imageVector = Icons.Default.Analytics, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(text = "No History Observations Yet", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "No History Observations Yet", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Conduct ride comparisons to automatically log anonymized corridor observations.",
-                        color = Slate400,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
                     )
@@ -257,8 +261,8 @@ fun HistoryScreen(
         // Privacy disclaimer
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = Slate900,
-            border = BorderStroke(1.dp, Slate800)
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
         ) {
             Row(
                 modifier = Modifier
@@ -266,11 +270,11 @@ fun HistoryScreen(
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Slate400, modifier = Modifier.size(16.dp))
+                Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Observations are truncated to ~1km spatial buckets and do not track individual users.",
-                    color = Slate400,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 14.sp
                 )
@@ -302,7 +306,7 @@ fun StatColumn(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
-        Text(text = label, color = Slate400, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = value, color = color, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
     }

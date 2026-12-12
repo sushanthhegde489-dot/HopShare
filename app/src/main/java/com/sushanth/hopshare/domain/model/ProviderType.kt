@@ -45,8 +45,5 @@ enum class ProviderType(
         packageName = "com.shoffr.customer",
         webFallbackBaseUrl = "https://shoffr.in/book",
         brandHexColor = 0xFF8B5CF6
-    );
-
-    val isInstalledQueryPackage: String
-        get() = packageName
+    )
 }

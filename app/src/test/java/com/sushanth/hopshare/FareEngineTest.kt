@@ -160,6 +160,22 @@ class FareEngineTest {
     }
 
     @Test
+    fun `test walking savings compare against same vehicle type at doorstep`() {
+        val doorBike = createOption("door_bike", ProviderType.RAPIDO, VehicleCategory.BIKE, originalPickup, 40.0)
+        val doorCab = createOption("door_cab", ProviderType.UBER, VehicleCategory.CAB_SEDAN, originalPickup, 280.0)
+        val nearCab = createOption("near_cab", ProviderType.OLA, VehicleCategory.CAB_SEDAN, nearbyPickup120m, 210.0)
+
+        val (_, ranked) = FareEngine.rankAndRecommend(
+            rawOptions = listOf(doorBike, doorCab, nearCab),
+            requiredPassengers = 1,
+            maxWalkingDistanceMeters = 300.0
+        )
+
+        assertEquals(70.0, ranked.first { it.id == "near_cab" }.savingsAgainstOriginalPickup, 0.001)
+        assertEquals(0.0, ranked.first { it.id == "door_bike" }.savingsAgainstOriginalPickup, 0.001)
+    }
+
+    @Test
     fun `test deterministic tie breaker using walking distance and wait time`() {
         // Equal fare (₹200), but near (120m) vs far (200m)
         val pickup200m = PickupPoint("alt_200m", altPickupPoint, 200.0, 3, false)

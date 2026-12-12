@@ -1,5 +1,8 @@
 package com.sushanth.hopshare.ui.map
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -24,10 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SmallFloatingActionButton
@@ -39,18 +40,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,11 +70,10 @@ import com.sushanth.hopshare.ui.theme.Slate800
 import com.sushanth.hopshare.ui.theme.Slate900
 import com.sushanth.hopshare.ui.theme.Slate950
 import com.sushanth.hopshare.ui.theme.White
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sqrt
+import kotlin.math.roundToLong
 
 /**
  * High-contrast, gesture-driven vector map canvas that renders accurate spatial coordinates,
@@ -83,12 +87,32 @@ fun InteractiveMapCanvas(
     state: MapOverlayState,
     onCandidateSelected: (String) -> Unit,
     onRecenterClicked: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onManualLocationPicked: ((LocationPoint) -> Unit)? = null
 ) {
     var panOffsetX by remember { mutableFloatStateOf(0f) }
     var panOffsetY by remember { mutableFloatStateOf(0f) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var showSdkInfoDialog by remember { mutableStateOf(false) }
+
+    val currentOnCandidateSelected by rememberUpdatedState(onCandidateSelected)
+    val currentOnManualLocationPicked by rememberUpdatedState(onManualLocationPicked)
+
+    val density = LocalDensity.current
+    val labelTextSizePx = with(density) { 10.sp.toPx() }
+
+    // Pre-allocate native drawing objects once per composition instead of 6-8x per 60fps frame
+    val labelPaint = remember(labelTextSizePx) {
+        Paint().apply {
+            isAntiAlias = true
+            textSize = labelTextSizePx
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val reusableTextBounds = remember { Rect() }
+    val radiusDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(16f, 12f), 0f) }
+    val walkPathDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
 
     // Pulsing animation for active pickup pin
     val infiniteTransition = rememberInfiniteTransition(label = "pulseTransition")
@@ -114,7 +138,7 @@ fun InteractiveMapCanvas(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Slate950)
+            .background(Color(0xFFF8FAFC))
     ) {
         Canvas(
             modifier = Modifier
@@ -126,9 +150,8 @@ fun InteractiveMapCanvas(
                         zoomScale = (zoomScale * zoom).coerceIn(0.5f, 6.0f)
                     }
                 }
-                .pointerInput(state.candidates, panOffsetX, panOffsetY, zoomScale) {
+                .pointerInput(state.origin, state.destination, state.candidates, panOffsetX, panOffsetY, zoomScale) {
                     detectTapGestures { tapOffset ->
-                        // Hit-test candidate markers
                         val projection = calculateProjection(
                             origin = state.origin,
                             destination = state.destination,
@@ -139,13 +162,21 @@ fun InteractiveMapCanvas(
                             zoom = zoomScale
                         )
 
+                        // Hit-test candidate markers first
+                        var hitCandidate = false
                         for (candidate in state.candidates) {
                             val candidatePixel = projection.project(candidate.location)
                             val distance = (candidatePixel - tapOffset).getDistance()
                             if (distance < 50f) {
-                                onCandidateSelected(candidate.id)
+                                currentOnCandidateSelected(candidate.id)
+                                hitCandidate = true
                                 break
                             }
+                        }
+
+                        // If no candidate marker was tapped, allow manual map pin drop if callback provided
+                        if (!hitCandidate) {
+                            currentOnManualLocationPicked?.invoke(projection.unproject(tapOffset))
                         }
                     }
                 }
@@ -161,38 +192,38 @@ fun InteractiveMapCanvas(
             )
 
             // 1. Draw styled road grid background
-            drawRoadGridBackground(projection, panOffsetX, panOffsetY, zoomScale)
+            drawRoadGridBackground(panOffsetX, panOffsetY, zoomScale)
 
             // 2. Draw Walking Radius Circle around Pickup
             val originPixel = projection.project(state.origin)
-            val radiusMeters = state.walkingRadiusMeters
-            val radiusPixels = projection.metersToPixels(radiusMeters)
+            val radiusPixels = projection.metersToPixels(state.walkingRadiusMeters)
 
-            if (radiusPixels > 5f) {
-                // Outer glow & fill
+            // Home screen and map picker: pickup only, no route, walking spots or default drop.
+            val drawRoute = state.showRoute && !state.isPinMode
+
+            if (drawRoute && radiusPixels > 5f) {
                 drawCircle(
                     color = EmeraldPrimary.copy(alpha = 0.07f),
                     radius = radiusPixels,
                     center = originPixel
                 )
-                // Dashed border
                 drawCircle(
                     color = EmeraldLight.copy(alpha = 0.45f),
                     radius = radiusPixels,
                     center = originPixel,
                     style = Stroke(
                         width = 2.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f), 0f)
+                        pathEffect = radiusDashEffect
                     )
                 )
             }
 
             // 3. Draw Route Polyline connecting Origin and Destination
             val destPixel = projection.project(state.destination)
-            drawRouteConnector(originPixel, destPixel)
+            if (drawRoute) drawRouteConnector(originPixel, destPixel)
 
             // 4. Draw Walking Paths from Origin to Candidates
-            for (candidate in state.candidates) {
+            if (drawRoute) for (candidate in state.candidates) {
                 if (!candidate.isOriginalPickup) {
                     val candPixel = projection.project(candidate.location)
                     val isSelected = candidate.id == state.selectedCandidateId
@@ -202,31 +233,31 @@ fun InteractiveMapCanvas(
                         start = originPixel,
                         end = candPixel,
                         strokeWidth = if (isSelected) 3.dp.toPx() else 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
+                        pathEffect = walkPathDashEffect,
                         cap = StrokeCap.Round
                     )
                 }
             }
 
             // 5. Draw Candidate Pickup Markers
-            for (candidate in state.candidates) {
+            if (drawRoute) for (candidate in state.candidates) {
                 if (!candidate.isOriginalPickup) {
                     val candPixel = projection.project(candidate.location)
                     val isSelected = candidate.id == state.selectedCandidateId
-                    drawCandidateMarker(candPixel, candidate, isSelected)
+                    drawCandidateMarker(candPixel, candidate, isSelected, labelPaint, reusableTextBounds)
                 }
             }
 
             // 6. Draw Origin / Pickup Marker (with pulsating ring)
             drawCircle(
                 color = EmeraldPrimary.copy(alpha = pulseAlpha),
-                radius = pulseRadius * density,
+                radius = pulseRadius * this.density,
                 center = originPixel
             )
-            drawPickupMarker(originPixel, state.origin.name, state.isManualPickup)
+            drawPickupMarker(originPixel, state.origin.name, state.isManualPickup, labelPaint, reusableTextBounds)
 
             // 7. Draw Destination Marker
-            drawDestinationMarker(destPixel, state.destination.name)
+            if (drawRoute) drawDestinationMarker(destPixel, state.destination.name, labelPaint, reusableTextBounds)
         }
 
         // --- Floating Map Controls ---
@@ -355,22 +386,23 @@ fun InteractiveMapCanvas(
 // ---------------- Helper Drawing Functions ----------------
 
 private fun DrawScope.drawRoadGridBackground(
-    projection: CanvasProjection,
     panX: Float,
     panY: Float,
     zoom: Float
 ) {
-    val gridSpacing = 60.dp.toPx() * zoom.coerceIn(0.7f, 1.5f)
-    val startX = (panX % gridSpacing)
-    val startY = (panY % gridSpacing)
+    val gridSpacing = 70.dp.toPx() * zoom.coerceIn(0.7f, 1.5f)
+    val startX = panX % gridSpacing
+    val startY = panY % gridSpacing
+    val blockColor = Color(0xFFCBD5E1)
 
+    // Minor local street grid
     var x = startX
     while (x < size.width) {
         drawLine(
-            color = Slate900.copy(alpha = 0.45f),
+            color = blockColor,
             start = Offset(x, 0f),
             end = Offset(x, size.height),
-            strokeWidth = 1f
+            strokeWidth = 2.dp.toPx()
         )
         x += gridSpacing
     }
@@ -378,73 +410,98 @@ private fun DrawScope.drawRoadGridBackground(
     var y = startY
     while (y < size.height) {
         drawLine(
-            color = Slate900.copy(alpha = 0.45f),
+            color = blockColor,
             start = Offset(0f, y),
             end = Offset(size.width, y),
-            strokeWidth = 1f
+            strokeWidth = 2.dp.toPx()
         )
         y += gridSpacing
     }
 
-    // Arterial road accents
-    val roadColor = Slate800.copy(alpha = 0.5f)
+    // Clean white arterial avenue roads
+    val mainRoadColor = Color.White
+    val mainRoadBorder = Color(0xFF94A3B8)
+
+    // Horizontal main avenue
     drawLine(
-        color = roadColor,
-        start = Offset(0f, size.height * 0.35f + panY * 0.5f),
-        end = Offset(size.width, size.height * 0.45f + panY * 0.5f),
-        strokeWidth = 4.dp.toPx()
+        color = mainRoadBorder,
+        start = Offset(0f, size.height * 0.4f + panY * 0.5f),
+        end = Offset(size.width, size.height * 0.4f + panY * 0.5f),
+        strokeWidth = 10.dp.toPx()
     )
     drawLine(
-        color = roadColor,
-        start = Offset(size.width * 0.25f + panX * 0.5f, 0f),
-        end = Offset(size.width * 0.75f + panX * 0.5f, size.height),
-        strokeWidth = 4.dp.toPx()
+        color = mainRoadColor,
+        start = Offset(0f, size.height * 0.4f + panY * 0.5f),
+        end = Offset(size.width, size.height * 0.4f + panY * 0.5f),
+        strokeWidth = 7.dp.toPx()
+    )
+
+    // Vertical main avenue
+    drawLine(
+        color = mainRoadBorder,
+        start = Offset(size.width * 0.5f + panX * 0.5f, 0f),
+        end = Offset(size.width * 0.5f + panX * 0.5f, size.height),
+        strokeWidth = 10.dp.toPx()
+    )
+    drawLine(
+        color = mainRoadColor,
+        start = Offset(size.width * 0.5f + panX * 0.5f, 0f),
+        end = Offset(size.width * 0.5f + panX * 0.5f, size.height),
+        strokeWidth = 7.dp.toPx()
     )
 }
 
 private fun DrawScope.drawRouteConnector(start: Offset, end: Offset) {
-    // Outer glow
+    // Outer dark outline
     drawLine(
-        color = CyanAccent.copy(alpha = 0.22f),
+        color = Color(0xFF0F172A).copy(alpha = 0.85f),
         start = start,
         end = end,
-        strokeWidth = 12.dp.toPx(),
+        strokeWidth = 10.dp.toPx(),
         cap = StrokeCap.Round
     )
 
-    // Inner bright polyline
+    // Inner bright Rapido Yellow polyline
     drawLine(
-        color = CyanAccent,
+        color = Color(0xFFFFB800),
         start = start,
         end = end,
-        strokeWidth = 3.5.dp.toPx(),
+        strokeWidth = 6.dp.toPx(),
         cap = StrokeCap.Round
     )
 
     // Direction mid-point indicator
     val mid = Offset((start.x + end.x) / 2f, (start.y + end.y) / 2f)
     drawCircle(
-        color = White,
-        radius = 4.dp.toPx(),
+        color = Color(0xFF0F172A),
+        radius = 5.dp.toPx(),
+        center = mid
+    )
+    drawCircle(
+        color = Color(0xFFFFB800),
+        radius = 3.dp.toPx(),
         center = mid
     )
 }
 
-private fun DrawScope.drawPickupMarker(pos: Offset, name: String, isManual: Boolean) {
-    // Outer emerald circle
+private fun DrawScope.drawPickupMarker(
+    pos: Offset,
+    name: String,
+    isManual: Boolean,
+    labelPaint: Paint,
+    bounds: Rect
+) {
     drawCircle(
         color = EmeraldPrimary,
         radius = 10.dp.toPx(),
         center = pos
     )
-    // Inner white dot
     drawCircle(
         color = White,
         radius = 4.5.dp.toPx(),
         center = pos
     )
 
-    // Label pill
     val shortName = if (name.length > 20) name.take(18) + "…" else name
     val label = if (isManual) "MANUAL: $shortName" else "PICKUP: $shortName"
 
@@ -452,18 +509,23 @@ private fun DrawScope.drawPickupMarker(pos: Offset, name: String, isManual: Bool
         text = label,
         center = Offset(pos.x, pos.y - 20.dp.toPx()),
         bgColor = Slate900,
-        textColor = EmeraldLight
+        textColor = EmeraldLight,
+        paint = labelPaint,
+        bounds = bounds
     )
 }
 
-private fun DrawScope.drawDestinationMarker(pos: Offset, name: String) {
-    // Outer cyan circle
+private fun DrawScope.drawDestinationMarker(
+    pos: Offset,
+    name: String,
+    labelPaint: Paint,
+    bounds: Rect
+) {
     drawCircle(
         color = CyanAccent,
         radius = 10.dp.toPx(),
         center = pos
     )
-    // Inner white dot
     drawCircle(
         color = White,
         radius = 4.5.dp.toPx(),
@@ -475,34 +537,41 @@ private fun DrawScope.drawDestinationMarker(pos: Offset, name: String) {
         text = "DROP: $shortName",
         center = Offset(pos.x, pos.y - 20.dp.toPx()),
         bgColor = Slate900,
-        textColor = CyanAccent
+        textColor = CyanAccent,
+        paint = labelPaint,
+        bounds = bounds
     )
 }
 
-private fun DrawScope.drawCandidateMarker(pos: Offset, candidate: PickupPoint, isSelected: Boolean) {
+private fun DrawScope.drawCandidateMarker(
+    pos: Offset,
+    candidate: PickupPoint,
+    isSelected: Boolean,
+    labelPaint: Paint,
+    bounds: Rect
+) {
     val color = if (isSelected) EmeraldLight else CyanAccent
 
-    // Outer ring
     drawCircle(
         color = color.copy(alpha = if (isSelected) 0.9f else 0.6f),
         radius = if (isSelected) 10.dp.toPx() else 7.dp.toPx(),
         center = pos,
         style = Stroke(width = 2.dp.toPx())
     )
-    // Center point
     drawCircle(
         color = color,
         radius = if (isSelected) 5.dp.toPx() else 3.5.dp.toPx(),
         center = pos
     )
 
-    // Distance label
-    val label = "${Math.round(candidate.walkingDistanceMeters)}m walk"
+    val label = "${candidate.walkingDistanceMeters.roundToLong()}m walk"
     drawMarkerLabel(
         text = label,
         center = Offset(pos.x, pos.y + 16.dp.toPx()),
         bgColor = if (isSelected) EmeraldPrimary else Slate900,
-        textColor = if (isSelected) Slate950 else White
+        textColor = if (isSelected) Slate950 else White,
+        paint = labelPaint,
+        bounds = bounds
     )
 }
 
@@ -510,16 +579,10 @@ private fun DrawScope.drawMarkerLabel(
     text: String,
     center: Offset,
     bgColor: Color,
-    textColor: Color
+    textColor: Color,
+    paint: Paint,
+    bounds: Rect
 ) {
-    val paint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        textSize = 10.sp.toPx()
-        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        textAlign = android.graphics.Paint.Align.CENTER
-    }
-
-    val bounds = android.graphics.Rect()
     paint.getTextBounds(text, 0, text.length, bounds)
 
     val paddingH = 16f
@@ -528,26 +591,28 @@ private fun DrawScope.drawMarkerLabel(
     val rectTop = center.y - (bounds.height() / 2f) - paddingV
     val rectRight = center.x + (bounds.width() / 2f) + paddingH
     val rectBottom = center.y + (bounds.height() / 2f) + paddingV
+    val pillSize = Size(rectRight - rectLeft, rectBottom - rectTop)
+    val cornerRadius = CornerRadius(10f, 10f)
 
     // Background pill
     drawRoundRect(
         color = bgColor,
         topLeft = Offset(rectLeft, rectTop),
-        size = androidx.compose.ui.geometry.Size(rectRight - rectLeft, rectBottom - rectTop),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f)
+        size = pillSize,
+        cornerRadius = cornerRadius
     )
 
     // Border
     drawRoundRect(
         color = Slate700,
         topLeft = Offset(rectLeft, rectTop),
-        size = androidx.compose.ui.geometry.Size(rectRight - rectLeft, rectBottom - rectTop),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+        size = pillSize,
+        cornerRadius = cornerRadius,
         style = Stroke(width = 1f)
     )
 
-    // Text
-    paint.color = textColor.hashCode()
+    // Text (use toArgb() instead of Color.hashCode() which produces corrupted ULong XOR colors)
+    paint.color = textColor.toArgb()
     drawContext.canvas.nativeCanvas.drawText(
         text,
         center.x,
@@ -570,13 +635,27 @@ class CanvasProjection(
     private val zoom: Float
 ) {
     fun project(point: LocationPoint): Offset {
-        val dLon = (point.longitude - centerLon)
-        val dLat = (point.latitude - centerLat)
+        val dLon = point.longitude - centerLon
+        val dLat = point.latitude - centerLat
 
         val px = canvasCenterX + (dLon * scalePixelsPerDegreeLon * zoom).toFloat() + panX
         val py = canvasCenterY - (dLat * scalePixelsPerDegreeLat * zoom).toFloat() + panY
 
         return Offset(px, py)
+    }
+
+    fun unproject(offset: Offset): LocationPoint {
+        val safeZoom = zoom.coerceAtLeast(0.1f)
+        val dLon = (offset.x - panX - canvasCenterX) / (scalePixelsPerDegreeLon * safeZoom)
+        val dLat = (canvasCenterY + panY - offset.y) / (scalePixelsPerDegreeLat * safeZoom)
+        val lat = centerLat + dLat
+        val lon = centerLon + dLon
+        return LocationPoint(
+            latitude = lat,
+            longitude = lon,
+            name = "Selected Pin",
+            address = String.format(Locale.US, "%.4f, %.4f", lat, lon)
+        )
     }
 
     fun metersToPixels(meters: Double): Float {
@@ -601,7 +680,7 @@ private fun calculateProjection(
     val latSpan = abs(origin.latitude - destination.latitude).coerceAtLeast(0.015)
     val lonSpan = abs(origin.longitude - destination.longitude).coerceAtLeast(0.015)
 
-    // Target visible area: 60% of viewport width and 45% of viewport height
+    // Target visible area: 65% of viewport width and 45% of viewport height
     val targetWidth = canvasWidth * 0.65f
     val targetHeight = canvasHeight * 0.45f
 

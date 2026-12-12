@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,7 +14,10 @@ import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.domain.model.VehicleCategory
 import com.sushanth.hopshare.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 val Context.hopShareDataStore: DataStore<Preferences> by preferencesDataStore(name = "hopshare_preferences")
 
@@ -22,11 +26,17 @@ enum class RidePreferenceMode {
     RIDE_TYPE
 }
 
+/** Upper bound for the walk-to-pickup radius, shared by settings, preferences and the search sheet. */
+const val MAX_WALKING_LIMIT_METERS = 1000.0
+
 interface UserPreferencesRepository {
     val themeModeFlow: Flow<ThemeMode>
+    /** Id of the accent palette ([com.sushanth.hopshare.ui.theme.ThemePalette]). */
+    val themePaletteFlow: Flow<String>
     val ridePreferenceModeFlow: Flow<RidePreferenceMode>
     val defaultPassengerCountFlow: Flow<Int>
-    val defaultVehicleCategoryFlow: Flow<VehicleCategory>
+    /** null = no vehicle type chosen; the app then auto-picks the cheapest ride that fits the group. */
+    val defaultVehicleCategoryFlow: Flow<VehicleCategory?>
     val maxWalkingDistanceFlow: Flow<Double>
     val savedHomeFlow: Flow<LocationPoint?>
     val savedWorkFlow: Flow<LocationPoint?>
@@ -35,9 +45,10 @@ interface UserPreferencesRepository {
     val personalizedAdsConsentFlow: Flow<Boolean>
 
     suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setThemePalette(paletteId: String)
     suspend fun setRidePreferenceMode(mode: RidePreferenceMode)
     suspend fun setDefaultPassengerCount(count: Int)
-    suspend fun setDefaultVehicleCategory(category: VehicleCategory)
+    suspend fun setDefaultVehicleCategory(category: VehicleCategory?)
     suspend fun setMaxWalkingDistance(meters: Double)
     suspend fun setSavedHome(location: LocationPoint?)
     suspend fun setSavedWork(location: LocationPoint?)
@@ -48,11 +59,23 @@ interface UserPreferencesRepository {
 }
 
 class DataStoreUserPreferencesRepository(
-    private val context: Context
+    context: Context
 ) : UserPreferencesRepository {
+
+    private val appContext: Context = context.applicationContext ?: context
+
+    private val safePreferencesFlow: Flow<Preferences> = appContext.hopShareDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val PREFERENCE_MODE = stringPreferencesKey("preference_mode")
         val PASSENGER_COUNT = intPreferencesKey("passenger_count")
         val VEHICLE_CATEGORY = stringPreferencesKey("vehicle_category")
@@ -70,30 +93,29 @@ class DataStoreUserPreferencesRepository(
         val ADS_CONSENT = booleanPreferencesKey("ads_consent")
     }
 
-    override val themeModeFlow: Flow<ThemeMode> = context.hopShareDataStore.data.map { prefs ->
+    override val themeModeFlow: Flow<ThemeMode> = safePreferencesFlow.map { prefs ->
         val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         try { ThemeMode.valueOf(raw) } catch (_: Exception) { ThemeMode.SYSTEM }
-    }
+    }.distinctUntilChanged()
 
-    override val ridePreferenceModeFlow: Flow<RidePreferenceMode> = context.hopShareDataStore.data.map { prefs ->
+    override val ridePreferenceModeFlow: Flow<RidePreferenceMode> = safePreferencesFlow.map { prefs ->
         val raw = prefs[Keys.PREFERENCE_MODE] ?: RidePreferenceMode.PASSENGER_COUNT.name
         try { RidePreferenceMode.valueOf(raw) } catch (_: Exception) { RidePreferenceMode.PASSENGER_COUNT }
-    }
+    }.distinctUntilChanged()
 
-    override val defaultPassengerCountFlow: Flow<Int> = context.hopShareDataStore.data.map { prefs ->
+    override val defaultPassengerCountFlow: Flow<Int> = safePreferencesFlow.map { prefs ->
         prefs[Keys.PASSENGER_COUNT]?.coerceIn(1, 6) ?: 1
-    }
+    }.distinctUntilChanged()
 
-    override val defaultVehicleCategoryFlow: Flow<VehicleCategory> = context.hopShareDataStore.data.map { prefs ->
-        val raw = prefs[Keys.VEHICLE_CATEGORY] ?: VehicleCategory.CAB_ECONOMY.name
-        try { VehicleCategory.valueOf(raw) } catch (_: Exception) { VehicleCategory.CAB_ECONOMY }
-    }
+    override val defaultVehicleCategoryFlow: Flow<VehicleCategory?> = safePreferencesFlow.map { prefs ->
+        prefs[Keys.VEHICLE_CATEGORY]?.let { raw -> VehicleCategory.entries.firstOrNull { it.name == raw } }
+    }.distinctUntilChanged()
 
-    override val maxWalkingDistanceFlow: Flow<Double> = context.hopShareDataStore.data.map { prefs ->
-        prefs[Keys.MAX_WALKING_METERS]?.coerceIn(0.0, 800.0) ?: 300.0
-    }
+    override val maxWalkingDistanceFlow: Flow<Double> = safePreferencesFlow.map { prefs ->
+        prefs[Keys.MAX_WALKING_METERS]?.coerceIn(0.0, MAX_WALKING_LIMIT_METERS) ?: 300.0
+    }.distinctUntilChanged()
 
-    override val savedHomeFlow: Flow<LocationPoint?> = context.hopShareDataStore.data.map { prefs ->
+    override val savedHomeFlow: Flow<LocationPoint?> = safePreferencesFlow.map { prefs ->
         val lat = prefs[Keys.HOME_LAT]
         val lon = prefs[Keys.HOME_LON]
         val name = prefs[Keys.HOME_NAME]
@@ -101,9 +123,9 @@ class DataStoreUserPreferencesRepository(
         if (lat != null && lon != null && name != null) {
             LocationPoint(lat, lon, name, addr ?: name)
         } else null
-    }
+    }.distinctUntilChanged()
 
-    override val savedWorkFlow: Flow<LocationPoint?> = context.hopShareDataStore.data.map { prefs ->
+    override val savedWorkFlow: Flow<LocationPoint?> = safePreferencesFlow.map { prefs ->
         val lat = prefs[Keys.WORK_LAT]
         val lon = prefs[Keys.WORK_LON]
         val name = prefs[Keys.WORK_NAME]
@@ -111,42 +133,52 @@ class DataStoreUserPreferencesRepository(
         if (lat != null && lon != null && name != null) {
             LocationPoint(lat, lon, name, addr ?: name)
         } else null
-    }
+    }.distinctUntilChanged()
 
-    override val currencyFlow: Flow<String> = context.hopShareDataStore.data.map { prefs ->
+    override val currencyFlow: Flow<String> = safePreferencesFlow.map { prefs ->
         prefs[Keys.CURRENCY] ?: "₹"
-    }
+    }.distinctUntilChanged()
 
-    override val distanceUnitFlow: Flow<String> = context.hopShareDataStore.data.map { prefs ->
+    override val distanceUnitFlow: Flow<String> = safePreferencesFlow.map { prefs ->
         prefs[Keys.DISTANCE_UNIT] ?: "km"
-    }
+    }.distinctUntilChanged()
 
-    override val personalizedAdsConsentFlow: Flow<Boolean> = context.hopShareDataStore.data.map { prefs ->
+    override val personalizedAdsConsentFlow: Flow<Boolean> = safePreferencesFlow.map { prefs ->
         prefs[Keys.ADS_CONSENT] ?: true
+    }.distinctUntilChanged()
+
+    override val themePaletteFlow: Flow<String> = safePreferencesFlow.map { prefs ->
+        prefs[Keys.THEME_PALETTE] ?: "default_maroon"
+    }.distinctUntilChanged()
+
+    override suspend fun setThemePalette(paletteId: String) {
+        appContext.hopShareDataStore.edit { it[Keys.THEME_PALETTE] = paletteId }
     }
 
     override suspend fun setThemeMode(mode: ThemeMode) {
-        context.hopShareDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        appContext.hopShareDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     override suspend fun setRidePreferenceMode(mode: RidePreferenceMode) {
-        context.hopShareDataStore.edit { it[Keys.PREFERENCE_MODE] = mode.name }
+        appContext.hopShareDataStore.edit { it[Keys.PREFERENCE_MODE] = mode.name }
     }
 
     override suspend fun setDefaultPassengerCount(count: Int) {
-        context.hopShareDataStore.edit { it[Keys.PASSENGER_COUNT] = count.coerceIn(1, 6) }
+        appContext.hopShareDataStore.edit { it[Keys.PASSENGER_COUNT] = count.coerceIn(1, 6) }
     }
 
-    override suspend fun setDefaultVehicleCategory(category: VehicleCategory) {
-        context.hopShareDataStore.edit { it[Keys.VEHICLE_CATEGORY] = category.name }
+    override suspend fun setDefaultVehicleCategory(category: VehicleCategory?) {
+        appContext.hopShareDataStore.edit {
+            if (category == null) it.remove(Keys.VEHICLE_CATEGORY) else it[Keys.VEHICLE_CATEGORY] = category.name
+        }
     }
 
     override suspend fun setMaxWalkingDistance(meters: Double) {
-        context.hopShareDataStore.edit { it[Keys.MAX_WALKING_METERS] = meters.coerceIn(0.0, 800.0) }
+        appContext.hopShareDataStore.edit { it[Keys.MAX_WALKING_METERS] = meters.coerceIn(0.0, MAX_WALKING_LIMIT_METERS) }
     }
 
     override suspend fun setSavedHome(location: LocationPoint?) {
-        context.hopShareDataStore.edit { prefs ->
+        appContext.hopShareDataStore.edit { prefs ->
             if (location != null) {
                 prefs[Keys.HOME_LAT] = location.latitude
                 prefs[Keys.HOME_LON] = location.longitude
@@ -162,7 +194,7 @@ class DataStoreUserPreferencesRepository(
     }
 
     override suspend fun setSavedWork(location: LocationPoint?) {
-        context.hopShareDataStore.edit { prefs ->
+        appContext.hopShareDataStore.edit { prefs ->
             if (location != null) {
                 prefs[Keys.WORK_LAT] = location.latitude
                 prefs[Keys.WORK_LON] = location.longitude
@@ -178,18 +210,18 @@ class DataStoreUserPreferencesRepository(
     }
 
     override suspend fun setCurrency(currency: String) {
-        context.hopShareDataStore.edit { it[Keys.CURRENCY] = currency }
+        appContext.hopShareDataStore.edit { it[Keys.CURRENCY] = currency }
     }
 
     override suspend fun setDistanceUnit(unit: String) {
-        context.hopShareDataStore.edit { it[Keys.DISTANCE_UNIT] = unit }
+        appContext.hopShareDataStore.edit { it[Keys.DISTANCE_UNIT] = unit }
     }
 
     override suspend fun setPersonalizedAdsConsent(granted: Boolean) {
-        context.hopShareDataStore.edit { it[Keys.ADS_CONSENT] = granted }
+        appContext.hopShareDataStore.edit { it[Keys.ADS_CONSENT] = granted }
     }
 
     override suspend fun clearAllData() {
-        context.hopShareDataStore.edit { it.clear() }
+        appContext.hopShareDataStore.edit { it.clear() }
     }
 }

@@ -44,7 +44,5 @@ enum class VehicleCategory(
         maxPassengers = 4,
         iconKey = "electric_car",
         description = "Dedicated all-electric sedan (BluSmart / Shoffr)"
-    );
-
-    fun canFitGroup(groupSize: Int): Boolean = maxPassengers >= groupSize
+    )
 }

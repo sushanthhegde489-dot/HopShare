@@ -7,10 +7,12 @@ import com.sushanth.hopshare.data.local.PriceHistoryRepository
 import com.sushanth.hopshare.domain.model.LocationPoint
 import com.sushanth.hopshare.domain.model.RoutePriceSummary
 import com.sushanth.hopshare.domain.usecase.GetPriceHistoryUseCase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HistoryViewModel(
     private val getPriceHistoryUseCase: GetPriceHistoryUseCase,
@@ -27,23 +29,34 @@ class HistoryViewModel(
         refreshCount()
     }
 
+    private var summaryJob: kotlinx.coroutines.Job? = null
+
     fun loadSummary(origin: LocationPoint, destination: LocationPoint) {
-        viewModelScope.launch {
-            _summary.value = getPriceHistoryUseCase.execute(origin, destination)
+        // Only the latest route matters; an older, slower lookup must not overwrite it.
+        summaryJob?.cancel()
+        summaryJob = viewModelScope.launch {
+            val computedSummary = withContext(Dispatchers.Default) {
+                getPriceHistoryUseCase.execute(origin, destination)
+            }
+            _summary.value = computedSummary
             refreshCount()
         }
     }
 
     fun clearHistory() {
         viewModelScope.launch {
-            getPriceHistoryUseCase.clearHistory()
+            withContext(Dispatchers.Default) {
+                getPriceHistoryUseCase.clearHistory()
+            }
             _summary.value = null
             refreshCount()
         }
     }
 
     private fun refreshCount() {
-        _totalObservationsCount.value = priceHistoryRepository.getAllObservations().size
+        viewModelScope.launch {
+            _totalObservationsCount.value = withContext(Dispatchers.Default) { priceHistoryRepository.getAllObservations().size }
+        }
     }
 
     class Factory(
